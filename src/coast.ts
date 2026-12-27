@@ -23,6 +23,25 @@ function noise(x: number, z: number) {
     v,
   )
 }
+// Ridge ring 0 (near) or 1 (far): distance from the map centre and ground height,
+// for t from 0 at the inner edge to 1 at the outer edge.
+const reach = (ring: number, angle: number, t: number) =>
+  48 + ring * 54 + t * 58 + (noise(Math.cos(angle) * 5, Math.sin(angle) * 5) - 0.5) * 17
+function altitude(ring: number, angle: number, t: number) {
+  const seed = ring * 471,
+    r = reach(ring, angle, t),
+    x = r * Math.cos(angle),
+    z = r * Math.sin(angle)
+  let h = 0
+  for (let j = 0; j < 6; j++) {
+    const f = 2 ** j * 0.033
+    h += ((1 - Math.abs(noise(x * f + seed, z * f) * 2 - 1)) * 12) / 1.8 ** j
+  }
+  const ridge = 1 - Math.abs(t * 2 - 1)
+  return (
+    -11 + ridge * (5 + ring * 17 + noise(x * 0.028 + seed, z * 0.028) * 18) + h * Math.min(0.76, t * 2.4)
+  )
+}
 export function landscape(scene: T.Scene) {
   const water = new T.Mesh(
     new T.PlaneGeometry(290, 290),
@@ -39,6 +58,7 @@ export function landscape(scene: T.Scene) {
   )
   water.rotation.x = -Math.PI / 2
   water.position.y = -5
+  water.renderOrder = 1
   scene.add(water)
   // Continuous, seeded ridges with exposed rock on steep faces.
   for (let ring = 0; ring < 2; ring++) {
@@ -49,23 +69,8 @@ export function landscape(scene: T.Scene) {
     for (let i = 0; i < pos.count; i++) {
       const angle = (pos.getX(i) + 0.5) * Math.PI * 2,
         t = pos.getY(i) + 0.5
-      const r = 48 + ring * 54 + t * 58 + (noise(Math.cos(angle) * 5, Math.sin(angle) * 5) - 0.5) * 17
-      const x = r * Math.cos(angle),
-        z = r * Math.sin(angle)
-      let h = 0
-      for (let j = 0; j < 6; j++) {
-        const f = 2 ** j * 0.033
-        h += ((1 - Math.abs(noise(x * f + seed, z * f) * 2 - 1)) * 12) / 1.8 ** j
-      }
-      const ridge = 1 - Math.abs(t * 2 - 1)
-      pos.setXYZ(
-        i,
-        x,
-        -11 +
-          ridge * (5 + ring * 17 + noise(x * 0.028 + seed, z * 0.028) * 18) +
-          h * Math.min(0.76, t * 2.4),
-        z,
-      )
+      const r = reach(ring, angle, t)
+      pos.setXYZ(i, r * Math.cos(angle), altitude(ring, angle, t), r * Math.sin(angle))
     }
     geo.computeVertexNormals()
     const normal = geo.attributes.normal
@@ -81,17 +86,40 @@ export function landscape(scene: T.Scene) {
     geo.setAttribute('color', colors)
     projectUV(geo, 11)
     const map = surface('rock')
-    const mesh = new T.Mesh(
-      geo,
-      new T.MeshStandardMaterial({
-        vertexColors: true,
-        map,
-        bumpMap: map,
-        bumpScale: 0.64,
-        side: T.DoubleSide,
-      }),
-    )
-    scene.add(mesh)
+    const material = new T.MeshStandardMaterial({
+      vertexColors: true,
+      map,
+    })
+    // At the edge of a sliver triangle the GPU extrapolates the colour, even below zero,
+    // which showed up as black specks along the ridges.
+    material.onBeforeCompile = (shader) => {
+      shader.fragmentShader = shader.fragmentShader.replace(
+        '#include <color_fragment>',
+        'diffuseColor.rgb *= clamp(vColor, 0.03, 1.);',
+      )
+    }
+    // The ring surrounds the player. Sectors share its vertices, and those behind are skipped.
+    const index = geo.index!,
+      sectors = 12,
+      around = 660 / sectors
+    for (let s = 0; s < sectors; s++) {
+      const list: number[] = []
+      for (let row = 0; row < 88; row++) {
+        const from = (row * 660 + s * around) * 6
+        for (let i = from; i < from + around * 6; i++) list.push(index.getX(i))
+      }
+      const part = new T.BufferGeometry()
+      for (const name of ['position', 'normal', 'uv', 'color']) part.setAttribute(name, geo.attributes[name])
+      part.setIndex(list)
+      const bounds = new T.Box3(),
+        v = new T.Vector3()
+      for (const i of list) bounds.expandByPoint(v.fromBufferAttribute(pos, i))
+      part.boundingBox = bounds
+      part.boundingSphere = bounds.getBoundingSphere(new T.Sphere())
+      const mesh = new T.Mesh(part, material)
+      mesh.renderOrder = 1
+      scene.add(mesh)
+    }
   }
   const tree = new T.InstancedMesh(
     new T.ConeGeometry(1, 1, 6),
@@ -101,12 +129,16 @@ export function landscape(scene: T.Scene) {
   const obj = new T.Object3D()
   for (let i = 0; i < tree.count; i++) {
     const angle = rand(i, 24) * Math.PI * 2,
-      r = 59 + rand(i, 27) * 10
-    obj.position.set(Math.cos(angle) * r, -3 + rand(i, 13) * 3, Math.sin(angle) * r)
-    obj.scale.set(0.61, 2 + rand(i, 1) * 4, 0.61)
+      // Stand on the near slope, so no tree is buried up to its tip.
+      t = 0.06 + rand(i, 27) * 0.24,
+      r = reach(0, angle, t),
+      height = 2 + rand(i, 1) * 4
+    obj.position.set(Math.cos(angle) * r, altitude(0, angle, t) + height * 0.42, Math.sin(angle) * r)
+    obj.scale.set(0.24 * height, height, 0.24 * height)
     obj.updateMatrix()
     tree.setMatrixAt(i, obj.matrix)
   }
+  tree.renderOrder = 1
   scene.add(tree)
 }
 export function facility(scene: T.Scene, g: T.Group) {

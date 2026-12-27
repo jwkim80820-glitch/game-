@@ -1,5 +1,6 @@
 import { projectUV, surface } from './material.ts'
 import { landscape, facility } from './coast.ts'
+import { skyDome, groundDetail } from './atmosphere.ts'
 import * as T from 'three'
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js'
 
@@ -48,38 +49,49 @@ export function beam(parent: Parent, c: number, r: number, a: number[], b: numbe
   m.quaternion.setFromUnitVectors(new V(0, 1, 0), end.sub(start).normalize())
   return m
 }
-// Collapse the painted metal and concrete pieces into one vertex-coloured batch.
+// Side of the square map tiles, in metres. Tiles outside the view are skipped by the renderer.
+const TILE = 18
+// Collapse the painted metal and concrete pieces into vertex-coloured batches: one mesh
+// for a gun or body part, one per tile for a map.
 export function batch(group: T.Group, gun = false) {
-  const pieces: T.BufferGeometry[] = []
+  const tiles = new Map<string, T.BufferGeometry[]>()
+  const middle = new V()
   group.updateMatrixWorld()
   group.traverse((obj) => {
     if (!(obj instanceof T.Mesh) || obj.material.map) return
-    const geo = obj.geometry.index ? obj.geometry.toNonIndexed() : obj.geometry.clone()
+    const geo: T.BufferGeometry = obj.geometry.clone()
+    // Shared corners keep boxes at 24 vertices instead of 36.
+    if (!geo.index) geo.setIndex(Array.from({ length: geo.attributes.position.count }, (_, i) => i))
     geo.applyMatrix4(obj.matrixWorld)
     projectUV(geo, gun ? 0.137 : 2.45)
     const color = new T.BufferAttribute(new Float32Array(geo.attributes.position.count * 3), 3)
     const { r, g, b } = obj.material.color
     for (let i = 0; i < color.count; i++) color.setXYZ(i, r, g, b)
     geo.setAttribute('color', color)
-    pieces.push(geo)
+    geo.computeBoundingBox()
+    geo.boundingBox!.getCenter(middle)
+    const key = gun ? '' : Math.floor(middle.x / TILE) + '/' + Math.floor(middle.z / TILE)
+    if (!tiles.has(key)) tiles.set(key, [])
+    tiles.get(key)!.push(geo)
     obj.geometry.dispose()
     obj.material.dispose()
   })
   group.clear()
   const map = surface(gun ? 'gun' : 'concrete')
-  const mesh = new T.Mesh(
-    mergeGeometries(pieces),
-    new T.MeshStandardMaterial({
-      vertexColors: true,
-      map,
-      roughness: gun ? 0.49 : 0.82,
-      metalness: gun ? 0.36 : 0.04,
-      bumpMap: map,
-      bumpScale: gun ? 0.00023 : 0.014,
-    }),
-  )
-  mesh.castShadow = mesh.receiveShadow = true
-  group.add(mesh)
+  const material = new T.MeshStandardMaterial({
+    vertexColors: true,
+    map,
+    roughness: gun ? 0.49 : 0.82,
+    metalness: gun ? 0.36 : 0.04,
+    bumpMap: map,
+    bumpScale: gun ? 0.00023 : 0.014,
+  })
+  for (const pieces of tiles.values()) {
+    const mesh = new T.Mesh(mergeGeometries(pieces), material)
+    pieces.forEach((p) => p.dispose())
+    mesh.castShadow = mesh.receiveShadow = true
+    group.add(mesh)
+  }
 }
 export function print(
   p: Parent,
@@ -191,20 +203,7 @@ function noiseMap() {
 export function yard(scene: T.Scene) {
   scene.background = new T.Color(0xc6e3f2)
   scene.fog = new T.FogExp2(0xc2dcf5, 0.0108)
-  const sky = new T.Mesh(
-    new T.SphereGeometry(200, 28, 24),
-    new T.ShaderMaterial({
-      side: T.BackSide,
-      depthWrite: false,
-      vertexShader:
-        'varying vec3 v; void main(){v=position;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}',
-      fragmentShader: `varying vec3 v; void main(){float a=smoothstep(-.07,.62,normalize(v).y);
-      gl_FragColor=vec4(mix(vec3(.86,.94,.98),vec3(.16,.43,.74),pow(a,1.13)),1.);
-      #include <colorspace_fragment>
-    }`,
-    }),
-  )
-  scene.add(sky)
+  scene.add(skyDome(0xdcf0fa, 0x296ebd))
   const sun = new T.DirectionalLight(0xfff4e5, 3.2)
   sun.position.set(23, 33, 9)
   sun.target.position.set(0, 0, -8)
@@ -221,6 +220,7 @@ export function yard(scene: T.Scene) {
   floor.material.bumpMap = floor.material.map
   floor.material.bumpScale = 0.018
   floor.castShadow = false
+  groundDetail(scene, 3)
   // Rear berm, lookout tower, rooftop rails and a gantry crane.
   box(g, 0x7c909a, 35, 8, 2, 0, 4, -34)
   for (let x = -16; x <= 16; x += 4) {
@@ -298,5 +298,5 @@ export function yard(scene: T.Scene) {
   }
   for (let i = 0; i < 3; i++) container(g, (i - 1) * 6.1, 0, -31, 0x2f505e)
   batch(g)
-  return [floor, g.children[0]]
+  return [floor, ...g.children]
 }

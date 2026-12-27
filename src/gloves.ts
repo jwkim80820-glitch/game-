@@ -1,155 +1,341 @@
 import * as T from 'three'
-import {mergeGeometries} from 'three/examples/jsm/utils/BufferGeometryUtils.js'
-import {projectUV} from './material.ts'
-import {support} from './arsenal.ts'
-import {model} from './rules.ts'
+import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js'
+import { projectUV } from './material.ts'
+import { loft } from './shape.ts'
+import { support } from './arsenal.ts'
+import { model } from './rules.ts'
 
-const templates=new Map<string,T.Mesh>()
-const V=T.Vector3
-const leather=0x242528,cloth=0x484740,edge=0x696659,pad=0x191d20,trim=0x373633
-let weave:T.MeshStandardMaterial
-function fabric(){
- if(weave)return weave
- const c=document.createElement('canvas');c.width=c.height=512
- const g=c.getContext('2d')!,data=g.createImageData(512,512)
- let seed=676
- for(let y=0;y<512;y++)for(let x=0;x<512;x++){
-  seed=(Math.imul(seed,1664525)+1013904223)>>>0
-  const n=197+42*(seed/4294967296)+17*Math.sin((x+y)*Math.PI/3.2)+10*Math.cos((x-y)*Math.PI/4)
-  data.data.set([n,n,n,255],4*(x+y*512))
- }
- g.putImageData(data,0,0)
- const tex=new T.CanvasTexture(c);tex.wrapS=tex.wrapT=T.RepeatWrapping;tex.colorSpace=T.SRGBColorSpace;tex.anisotropy=8
- return weave=new T.MeshStandardMaterial({map:tex,bumpMap:tex,bumpScale:.00037,vertexColors:true,roughness:.84,side:T.DoubleSide})
+const templates = new Map<string, T.Mesh>()
+const leather = 0x2b2a2a,
+  cloth = 0x57564b,
+  seam = 0x83806f,
+  pad = 0x1a1e20,
+  strap = 0x34332f,
+  sleeve = 0x4a5243
+let weave: T.MeshStandardMaterial
+function fabric() {
+  if (weave) return weave
+  const c = document.createElement('canvas')
+  c.width = c.height = 512
+  const g = c.getContext('2d')!,
+    data = g.createImageData(512, 512)
+  let seed = 676
+  for (let y = 0; y < 512; y++)
+    for (let x = 0; x < 512; x++) {
+      seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0
+      const n =
+        197 + 42 * (seed / 4294967296) + 17 * Math.sin(((x + y) * Math.PI) / 3.2) + 10 * Math.cos(((x - y) * Math.PI) / 4)
+      data.data.set([n, n, n, 255], 4 * (x + y * 512))
+    }
+  g.putImageData(data, 0, 0)
+  const tex = new T.CanvasTexture(c)
+  tex.wrapS = tex.wrapT = T.RepeatWrapping
+  tex.colorSpace = T.SRGBColorSpace
+  tex.anisotropy = 8
+  return (weave = new T.MeshStandardMaterial({
+    map: tex,
+    bumpMap: tex,
+    bumpScale: 0.00037,
+    vertexColors: true,
+    roughness: 0.84,
+  }))
 }
-// Millimetres in the local frame of the hand, +Z points back towards the elbow.
-function glove(style:string){
- const source=templates.get(style)
- if(source)return source.clone()
- const pieces:T.BufferGeometry[]=[]
- function part(geo:T.BufferGeometry,c:number){
-  const {position,normal}=geo.attributes,colors=new T.BufferAttribute(new Float32Array(position.count*3),3),col=new T.Color(c)
-  for(let i=0;i<position.count;i++){
-   const k=.83+.18*normal.getY(i)+.1*normal.getZ(i)
-   colors.setXYZ(i,col.r*k,col.g*k,col.b*k)
+
+type Digit = { path: number[][]; radius: number }
+type Hand = {
+  fingers: Digit[]
+  thumb: number[][]
+  // Knuckle line to wrist, with [half width, half thickness] at each point.
+  palm: { path: number[][]; radii: number[][]; up: number[] }
+  // Outward direction of the back of the hand, where the knuckle guard sits.
+  back: number[]
+  wrist: number[]
+  forearm: number[]
+}
+
+// Millimetres around the gripped part. +Z points back towards the elbow.
+function shapeOf(style: string): Hand {
+  if (style === 'right') {
+    // Three fingers close around the front strap, the index reaches the trigger.
+    const curl = (y: number, radius: number): Digit => ({
+      radius,
+      path: [
+        [27, y, -9],
+        [22, y - 1, -29],
+        [4, y - 3, -37],
+        [-16, y - 4, -33],
+        [-24, y - 5, -18],
+      ],
+    })
+    return {
+      fingers: [
+        {
+          radius: 10.2,
+          path: [
+            [27, 24, -6],
+            [25, 28, -28],
+            [18, 27, -43],
+            [5, 26, -48],
+            [-5, 25, -46],
+          ],
+        },
+        curl(4, 10.8),
+        curl(-15, 10.4),
+        curl(-33, 9.2),
+      ],
+      thumb: [
+        [20, 4, 28],
+        [11, 27, 28],
+        [-10, 34, 19],
+        [-24, 31, 0],
+        [-27, 30, -19],
+      ],
+      palm: {
+        path: [
+          [27, -6, -13],
+          [29, -6, 8],
+          [23, -10, 29],
+          [23, -16, 41],
+        ],
+        radii: [
+          [37, 9],
+          [40, 13],
+          [31, 17],
+          [27, 21],
+        ],
+        up: [0, 1, 0],
+      },
+      back: [1, 0, 0],
+      wrist: [26, -15, 38],
+      forearm: [0.52, -0.56, 0.71],
+    }
   }
-  geo.setAttribute('color',colors)
-  pieces.push(geo.index?geo.toNonIndexed():geo)
- }
- function oval(c:number,x:number,y:number,z:number,w:number,h:number,d:number,rx=0,ry=0,rz=0){
-  part(new T.SphereGeometry(1,20,13).scale(w,h,d).rotateX(rx).rotateY(ry).rotateZ(rz).translate(x,y,z),c)
- }
- function path(c:number,r:number,points:number[][],segs=22,sides=12){
-  const line=new T.CatmullRomCurve3(points.map(a=>new V(...a)))
-  part(new T.TubeGeometry(line,segs,r,sides,false),c)
- }
- function seam(points:number[][]){
-  path(pad,1.21,points,24,6)
-  const curve=new T.CatmullRomCurve3(points.map(p=>new V(...p)))
-  const n=Math.ceil(curve.getLength()/5)
-  for(let j=0;j<n;j++)path(edge,.92,[curve.getPointAt(j/n).toArray(),curve.getPointAt((j+.6)/n).toArray()],2,5)
- }
- const right=style==='right',pistol=style==='pistol',vertical=style==='vertical'
- // A continuous, tapered forearm with a sculpted cuff and fabric compression folds.
- const start=right?new V(26,-13,37):pistol?new V(-44,-12,31):new V(-54,-21,38)
- const dir=(right?new V(.52,-.56,.71):pistol?new V(-.57,-.57,.66):new V(-.5,-.36,.83)).normalize()
- const across=new V().crossVectors(dir,new V(0,1,0)).normalize(),top=new V().crossVectors(across,dir).normalize()
- const point=(d:number,a:number,w:number,h:number)=>start.clone().addScaledVector(dir,d).addScaledVector(top,Math.cos(a)*h).addScaledVector(across,Math.sin(a)*w)
- function band(c:number,rows:number[][],fold=0){
-  const verts:number[]=[],indices:number[]=[],uv:number[]=[]
-  const n=40
-  rows.forEach(([dist,w,h],j)=>{
-   for(let i=0;i<n;i++){
-    const a=i*2*Math.PI/n,crinkle=fold*(Math.sin(4*a+j*.6)*.7+Math.cos(7*a-j*.13)*.45)
-    verts.push(...point(dist+fold*1.4*Math.sin(a*2+j*.4),a,w+crinkle,h+crinkle).toArray());uv.push(i/n,j)
-    const k=j*n+i,l=j*n+(i+1)%n
-    if(j)indices.push(k-n,k,l,l,l-n,k-n)
-   }
+  if (style === 'pistol') {
+    const curl = (y: number, radius: number): Digit => ({
+      radius,
+      path: [
+        [-33, y, 1],
+        [-25, y - 1, -22],
+        [-4, y - 2, -33],
+        [20, y - 3, -30],
+        [33, y - 4, -13],
+      ],
+    })
+    return {
+      fingers: [curl(9, 10.4), curl(-10, 10.6), curl(-29, 10.2), curl(-46, 9)],
+      thumb: [
+        [-38, -4, 30],
+        [-33, 22, 20],
+        [-28, 31, 1],
+        [-27, 34, -18],
+        [-27, 35, -34],
+      ],
+      palm: {
+        path: [
+          [-33, -17, -1],
+          [-35, -16, 16],
+          [-41, -13, 28],
+          [-45, -12, 34],
+        ],
+        radii: [
+          [37, 9],
+          [37, 13],
+          [31, 17],
+          [27, 21],
+        ],
+        up: [0, 1, 0],
+      },
+      back: [-1, 0, 0],
+      wrist: [-44, -12, 31],
+      forearm: [-0.57, -0.57, 0.66],
+    }
+  }
+  if (style === 'vertical') {
+    const curl = (y: number, radius: number): Digit => ({
+      radius,
+      path: [
+        [-32, y, -2],
+        [-24, y, -23],
+        [-3, y, -31],
+        [19, y, -26],
+        [28, y, -8],
+      ],
+    })
+    return {
+      fingers: [curl(26, 10.2), curl(7, 10.6), curl(-12, 10.2), curl(-30, 9)],
+      thumb: [
+        [-42, 6, 24],
+        [-30, 33, 14],
+        [-13, 39, 3],
+        [3, 39, -9],
+        [13, 37, -19],
+      ],
+      palm: {
+        path: [
+          [-31, -2, -5],
+          [-34, -4, 14],
+          [-46, -13, 29],
+          [-54, -21, 38],
+        ],
+        radii: [
+          [37, 9],
+          [37, 13],
+          [31, 17],
+          [27, 21],
+        ],
+        up: [0, 1, 0],
+      },
+      back: [-1, 0, 0],
+      wrist: [-54, -21, 38],
+      forearm: [-0.5, -0.36, 0.83],
+    }
+  }
+  // Under the fore-end: fingers cup it from below, the thumb lies along the left side.
+  return {
+    fingers: [0, 1, 2, 3].map((i) => {
+      const z = -32 + i * 20.5
+      return {
+        radius: [10.2, 10.8, 10.4, 9.2][i],
+        path: [
+          [-37, -9, z],
+          [-22, -21, z - 1],
+          [5, -22, z - 2],
+          [27, -13, z - 3],
+          [34, 6 - i * 2, z - 3],
+          [31, 19 - i * 3, z - 2],
+        ],
+      }
+    }),
+    thumb: [
+      [-47, -11, 32],
+      [-46, 9, 20],
+      [-39, 23, 2],
+      [-33, 28, -19],
+      [-30, 29, -37],
+    ],
+    palm: {
+      path: [
+        [-36, -13, -3],
+        [-42, -14, 14],
+        [-49, -17, 29],
+        [-54, -21, 38],
+      ],
+      radii: [
+        [41, 9],
+        [38, 14],
+        [30, 18],
+        [27, 21],
+      ],
+      up: [0, 0, 1],
+    },
+    back: [-1, -0.45, 0],
+    wrist: [-54, -21, 38],
+    forearm: [-0.5, -0.36, 0.83],
+  }
+}
+
+function glove(style: string) {
+  const source = templates.get(style)
+  if (source) return source.clone()
+  const hand = shapeOf(style)
+  const pieces: T.BufferGeometry[] = []
+  function part(geo: T.BufferGeometry, c: number) {
+    const { position, normal } = geo.attributes,
+      colors = new T.BufferAttribute(new Float32Array(position.count * 3), 3),
+      col = new T.Color(c)
+    for (let i = 0; i < position.count; i++) {
+      const k = 0.83 + 0.18 * normal.getY(i) + 0.1 * normal.getZ(i)
+      colors.setXYZ(i, col.r * k, col.g * k, col.b * k)
+    }
+    geo.setAttribute('color', colors)
+    pieces.push(geo.index ? geo.toNonIndexed() : geo)
+  }
+  const curve = (points: number[][]) => new T.CatmullRomCurve3(points.map((p) => new T.Vector3(...p)))
+
+  // Fingers: thick at the knuckle, two joints, a rounded tip and a sewn-on tip cover.
+  const joints = (t: number) => 1 + 0.11 * Math.exp(-(((t - 0.36) / 0.08) ** 2)) + 0.08 * Math.exp(-(((t - 0.7) / 0.07) ** 2))
+  function digit(path: number[][], radius: number, fat: number[], colour: number) {
+    const radii = fat.map((k) => [radius * k, radius * k])
+    part(loft(path, radii, { segs: 16, sides: 12, cap: 1, bump: joints }), colour)
+    const line = curve(path)
+    const tip = [0.76, 0.88, 1].map((t) => line.getPointAt(t).toArray())
+    const last = radius * fat[fat.length - 1]
+    part(loft(tip, [[last * 1.13, last * 1.13], [last * 1.11, last * 1.11]], { segs: 5, sides: 12, cap: 1 }), leather)
+    // Raised joint line on the outside of the middle joint.
+    const at = line.getPointAt(0.36),
+      tangent = line.getTangentAt(0.36),
+      ring = new T.TorusGeometry(radius * 1.06, 0.75, 5, 16)
+    ring.applyQuaternion(new T.Quaternion().setFromUnitVectors(new T.Vector3(0, 0, 1), tangent))
+    part(ring.translate(at.x, at.y, at.z), seam)
+  }
+  hand.fingers.forEach((f) => digit(f.path, f.radius, [1.08, 1, 0.96, 0.86, 0.8], cloth))
+  digit(hand.thumb, 12.2, [1.32, 1.1, 0.96, 0.84, 0.76], cloth)
+
+  const { path, radii, up } = hand.palm
+  part(loft(path, radii, { segs: 16, sides: 24, up, square: 2.7, cap: 0.55 }), cloth)
+
+  // Knuckle guard: one shell per knuckle, set into the back of the hand.
+  const back = new T.Vector3(...hand.back).normalize()
+  hand.fingers.forEach((f) => {
+    const line = curve(f.path)
+    const lift = back.clone().multiplyScalar(f.radius * 0.72)
+    const points = [0, 0.07, 0.16].map((t) => line.getPointAt(t).add(lift).toArray())
+    part(loft(points, [[4.6, 4.6], [7, 6.4], [4.6, 4.6]], { segs: 6, sides: 10, square: 3 }), pad)
   })
-  const geo=new T.BufferGeometry()
-  geo.setAttribute('position',new T.Float32BufferAttribute(verts,3));geo.setAttribute('uv',new T.Float32BufferAttribute(uv,2));geo.setIndex(indices);geo.computeVertexNormals();part(geo,c)
- }
- band(leather,[[-36,18,12],[-19,36,26],[0,41,33],[29,41,34],[68,40,37]])
- band(trim,[[14,41,33],[16,45,36],[18,46,37],[46,45,39],[49,41,37]])
- for(const d of [19,25,40,45])band(pad,[[d-1,45,37],[d,46,39],[d+1,45,37]])
- band(pad,[[44,38,35],[54,43,39],[81,46,42],[100,43,39]])
- band(0x485048,[[76,41,37],[78,49,42],[82,55,51],[88,55,53],[93,51,48],[97,52,48],[102,59,52],[109,61,54],[121,58,51],[136,54,53],[151,64,57],[177,61,56],[217,69,62],[244,64,58],[257,68,62],[264,76,64],[285,75,67],[313,68,67],[370,76,72],[640,88,79]],3.2)
- for(const d of [55,60,65,70,75])band(trim,[[d-1,43,39],[d,45,41],[d+1,43,39]])
- if(right||pistol){
-  const s=right?1:-1
-  oval(cloth,s*24,0,9,23,48,40,.21)
-  oval(leather,s*8,3,26,31,41,23,.23)
-  for(let i=0;i<4;i++){
-   const y=28-i*19,z=-16+i*3
-   const finger=[[s*33,y,7],[s*29,y,z],[s*16,y,z-11],[-s*6,y-2,z-13],[-s*21,y-4,z]]
-   path(i===0?trim:leather,10.3,finger)
-   oval(trim,-s*21,y-4,z,10,10,12)
-   oval(pad,s*39,y,z+8,10,9,14)
-  }
-  if(right){
-   path(leather,13,[[26,12,27],[9,29,34],[-15,30,23],[-25,32,5],[-26,35,-21]])
-   oval(trim,-26,35,-23,13,12,15)
-   for(let i=0;i<4;i++)oval(pad,34,23-i*15,20,9,7,17,.26,.24)
-  }else{
-   path(trim,13,[[-24,0,21],[-29,19,17],[-27,33,3],[-24,41,-27],[-24,44,-48]])
-   oval(leather,-24,44,-48,13,12,15)
-   path(pad,3,[[-38,18,16],[-36,34,0],[-35,42,-24],[-36,44,-47]])
-   for(let j=0;j<3;j++)oval(pad,-33,46,-21+j*7,4.4,5,2.1,.25,-.09,-.47)
-  }
- }else if(vertical){
-   oval(cloth,-31,-2,3,26,43,33,.16)
-   oval(leather,-10,-3,21,39,42,22)
-   for(let i=0;i<4;i++){
-     const y=26-i*19
-     path(i%2?leather:trim,10.6,[[-35,y,-4],[-26,y,-25],[-4,y,-31],[22,y,-27],[31,y,-9]])
-     oval(pad,-40,y,-10,12,10,15)
-     oval(trim,31,y,-9,11,10,14)
-   }
-   path(cloth,14,[[-43,-8,28],[-46,11,19],[-39,26,7],[-35,35,-23]])
-   oval(trim,-35,35,-24,14,13,18)
-   seam([[-46,41,-24],[-49,35,-11],[-54,23,8],[-56,16,22]])
- }else{
-  oval(leather,-23,-6,2,33,28,46,.04,.18,-.19)
-  oval(cloth,-42,0,6,20,29,46,.13,-.29,.14)
-  oval(trim,-43,-6,23,20,27,34,.21,-.39)
-  // Fingers curl under the fore-end. The thumb sits along its visible left side.
-  for(let i=0;i<4;i++){
-   const z=-33+i*21,h=i===3?9:11
-   const points=[[-42,-9,z],[-22,-20,z],[9,-19,z],[29,-10,z],[35,6-i*2,z],[32,18-i*3,z]]
-   path(i%2?leather:trim,h,points)
-   oval(leather,32,18-i*3,z,h,h,h)
-   oval(pad,-48,-8,z+3,14,17,11)
-  }
-  path(cloth,16,[[-49,-9,30],[-53,7,15],[-48,22,0],[-40,29,-25],[-39,31,-53]])
-  oval(trim,-39,31,-55,15.6,15.7,19,.02,-.09)
-  oval(leather,-52,23,-33,6,10,27,.05,.12,.26)
-  oval(pad,-50,36,-17,9,6,17,.29,-.17,-.41)
-  oval(trim,-51,35,-17,7,6.6,15,.29,-.17,-.41)
-  seam([[-56,31,-50],[-57,30,-34],[-62,24,-11],[-66,13,4],[-67,2,21],[-69,0,37]])
-  seam([[-43,46,-52],[-46,45,-37],[-47,42,-20],[-50,37,-5],[-53,29,11],[-59,18,31]])
-  for(let i=0;i<3;i++)oval(leather,-60,12+i*3,10-i*5,6,8,2.3,.35,-.19,.24)
-  oval(cloth,-48,0,41,29,22,28,.45,-.21)
-  for(let i=0;i<4;i++)oval(pad,-68-i*1.5,-3-i*3,32+i*5,6,12,2.6,.43,-.26,.18)
-  for(let j=0;j<4;j++) {
-   const z=11+j*6
-   oval(pad,-48,24-j*2.3,z,13,4.4,2.64,.34,-.03,-.17)
-  }
-  seam([[-40,26,17],[-34,20,32],[-32,11,40],[-32,4,50],[-36,-3,63]])
-  path(pad,1.8,[[-55,42,-27],[-48,45,-26],[-39,44,-27],[-31,42,-27]])
- }
- const geo=mergeGeometries(pieces);projectUV(geo,103);geo.scale(.001,.001,.001)
- const m=new T.Mesh(geo,fabric());m.name=right?'grip':'support'
- templates.set(style,m);return m.clone()
+  // A tendon ridge from every knuckle towards the wrist.
+  const spine = curve(path)
+  hand.fingers.forEach((f) => {
+    const start = new T.Vector3(...f.path[0]).addScaledVector(back, f.radius * 0.6)
+    const mid = spine.getPointAt(0.62).addScaledVector(back, radii[2][1] * 0.93)
+    mid.lerp(start.clone().addScaledVector(back, 2), 0.35)
+    part(loft([start.toArray(), mid.toArray()], [[1.3, 1.3], [0.9, 0.9]], { segs: 8, sides: 6 }), seam)
+  })
+
+  const wrist = new T.Vector3(...hand.wrist),
+    dir = new T.Vector3(...hand.forearm).normalize()
+  const at = (d: number) => wrist.clone().addScaledVector(dir, d).toArray()
+  const tube = (from: number, to: number, size: number[][], colour: number, options = {}) =>
+    part(
+      loft([at(from), at((from + to) / 2), at(to)], size, { sides: 24, cap: 0, up: [0, 1, 0], ...options }),
+      colour,
+    )
+  // Glove cuff with its closing strap, then the sleeve with compression folds.
+  tube(-14, 74, [[27, 23], [34, 29], [39, 36]], leather, { segs: 14 })
+  tube(20, 46, [[35, 31], [37, 34], [37, 34]], strap, { segs: 4 })
+  for (const d of [23, 43]) tube(d - 1.3, d + 1.3, [[37, 34], [39, 36], [37, 34]], pad, { segs: 2 })
+  tube(68, 86, [[41, 38], [47, 45], [45, 43]], pad, { segs: 4 })
+  const folds = (t: number, angle: number) =>
+    1 + 0.05 * Math.sin(t * 61 + 2.4 * Math.sin(angle * 2)) * Math.exp(-t * 2.3) + 0.018 * Math.sin(angle * 5 + t * 23)
+  tube(78, 250, [[45, 43], [53, 51], [63, 59]], sleeve, { segs: 46, bump: folds })
+  tube(244, 640, [[63, 59], [74, 71], [88, 82]], sleeve, { segs: 30, bump: folds })
+
+  const geo = mergeGeometries(pieces)
+  projectUV(geo, 103)
+  geo.scale(0.001, 0.001, 0.001)
+  pieces.forEach((p) => p.dispose())
+  const m = new T.Mesh(geo, fabric())
+  m.name = style === 'right' ? 'grip' : 'support'
+  templates.set(style, m)
+  return m.clone()
 }
-export function hands(id:number){
- const group=new T.Group(),right=glove('right')
- right.position.set(.001,id===3?-.014:model(id)===1?-.064:-.074,.009)
- group.add(right)
- if(id===3)return group
- const sidearm=model(id)===1,vertical=[10,12,13,19].includes(id)
- const left=glove(sidearm?'pistol':vertical?'vertical':'fore')
- const drop=[.032,.087,.044,0,.087,.087,.087,.095,.091,.038,.061,.029,.069,.067,.061,.051,.035,.036,.043,.057,.039,.045,.036,.035,.039]
- left.position.set(sidearm?-.012:.004,sidearm?-.071:-drop[id],-support[id]*.01+(sidearm?.035:id===0?.056:0))
- group.add(left)
- return group
+export function hands(id: number) {
+  const group = new T.Group(),
+    right = glove('right')
+  right.position.set(0.001, id === 3 ? -0.014 : model(id) === 1 ? -0.064 : -0.074, 0.009)
+  group.add(right)
+  if (id === 3) return group
+  const sidearm = model(id) === 1,
+    vertical = [10, 12, 13, 19].includes(id)
+  const left = glove(sidearm ? 'pistol' : vertical ? 'vertical' : 'fore')
+  const drop = [
+    0.032, 0.087, 0.044, 0, 0.087, 0.087, 0.087, 0.095, 0.091, 0.038, 0.061, 0.029, 0.069, 0.067, 0.061, 0.051, 0.035,
+    0.036, 0.043, 0.057, 0.039, 0.045, 0.036, 0.035, 0.039,
+  ]
+  left.position.set(
+    sidearm ? -0.012 : 0.004,
+    sidearm ? -0.071 : -drop[id],
+    -support[id] * 0.01 + (sidearm ? 0.035 : id === 0 ? 0.056 : 0),
+  )
+  group.add(left)
+  return group
 }

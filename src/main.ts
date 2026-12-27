@@ -838,14 +838,19 @@ function animate(dt: number) {
   )
   show('board', held.has('stats'))
   if (held.has('stats')) markup(el('board'), report())
-  minimap()
+  if (clock - mapped > 0.049 || clock < mapped) {
+    mapped = clock
+    minimap()
+  }
 }
+let mapped = 0
 let prev = performance.now(),
   lastRender = -100
 function frame(now: number) {
   requestAnimationFrame(frame)
   const play = phase === 'play' || hub.inGame
-  if (!play && now - lastRender < 50) return
+  const still = !play || (hub.inGame && (hub.page === 'pause' || hub.page === 'over'))
+  if (still && now - lastRender < 50) return
   lastRender = now
   const dt = Math.max(0.0001, Math.min(0.1, (now - prev) * 0.001))
   prev = now

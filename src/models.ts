@@ -1,12 +1,18 @@
 import {replica} from './arsenal.ts'
 import {hands} from './gloves.ts'
 import * as T from 'three'
+import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js'
 import {box,tube,V} from './yard.ts'
 const black=0x141c23,edge=0x536271
 export function gunModel(index:number){
  const weapon=replica(index)
  weapon.add(hands(index))
- weapon.traverse(o=>{if(o instanceof T.Mesh&&!o.material.transparent)o.castShadow=o.receiveShadow=true})
+ weapon.traverse(o=>{
+  if(!(o instanceof T.Mesh))return
+  // A material drawn by both the hand view and the map is re-evaluated twice a frame.
+  o.material=o.material.clone()
+  if(!o.material.transparent)o.castShadow=o.receiveShadow=true
+ })
  return weapon
 }
 export const layout = [
@@ -21,6 +27,29 @@ export const layout = [
   [-2.5, -25],
   [4.8, -25],
 ]
+// Bakes flat-coloured pieces into a single mesh, so each target costs far fewer draw calls.
+function weld(parts: T.Mesh<T.BufferGeometry, T.MeshStandardMaterial>[]) {
+  const pieces = parts.map((part) => {
+    part.updateMatrix()
+    const geo = part.geometry.toNonIndexed().applyMatrix4(part.matrix)
+    const { r, g, b } = part.material.color
+    const count = geo.attributes.position.count
+    const colors = new T.BufferAttribute(new Float32Array(count * 3), 3)
+    for (let i = 0; i < count; i++) colors.setXYZ(i, r, g, b)
+    geo.setAttribute('color', colors)
+    part.geometry.dispose()
+    part.material.dispose()
+    part.removeFromParent()
+    return geo
+  })
+  const mesh = new T.Mesh(
+    mergeGeometries(pieces),
+    new T.MeshStandardMaterial({ vertexColors: true, roughness: 0.85 }),
+  )
+  mesh.receiveShadow = true
+  return mesh
+}
+let painted: T.Mesh[] | undefined
 export function target(scene: T.Scene, index: number) {
   const root = new T.Group(),
     body = new T.Group()
@@ -77,6 +106,17 @@ export function target(scene: T.Scene, index: number) {
   box(body, black, 0.024, 0.115, 0.01, 0, 1.64, 0.089)
   for (let j = 0; j < 3; j++)
     box(body, 0xf45830, 0.07, 0.09, 0.015, -0.109 + j * 0.11, 0.41, 0.09).rotation.z = -0.31
+  const solid = (group: T.Group) =>
+    group.children.filter(
+      (o): o is T.Mesh<T.BufferGeometry, T.MeshStandardMaterial> =>
+        o instanceof T.Mesh && !plates.includes(o),
+    )
+  const base = solid(root),
+    detail = solid(body)
+  if (!painted) painted = [weld(base), weld(detail)]
+  else for (const part of [...base, ...detail]) part.removeFromParent()
+  root.add(painted[0].clone())
+  body.add(painted[1].clone())
   root.traverse((o) => (o.castShadow = false))
   const shadow = new T.Mesh(
     new T.PlaneGeometry(0.7, 1.35),

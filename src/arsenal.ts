@@ -3,13 +3,37 @@ import { RoundedBoxGeometry } from 'three/examples/jsm/geometries/RoundedBoxGeom
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js'
 import { projectUV,surface } from './material.ts'
 import { model,weapons } from './rules.ts'
+import { loft } from './shape.ts'
 
 // Local art space: grip at the origin, muzzle to the right in profile.
 // Only the visible exterior is modelled. Coordinates are artistic proportions.
-const ink=0x10151c,rubber=0x20262c,poly=0x30363b,steel=0x414b55,blue=0x283442,
- alloy=0x68717c,bright=0xabb6bf,walnut=0x8f4120,amber=0xbd682d,olive=0x68734c,sand=0xad895a,
- brass=0xc89449,crimson=0xab2c28,white=0xe9f4c7
+const ink=0x0d0f12,rubber=0x1c1e20,poly=0x2a2c2d,steel=0x45484b,blue=0x2b2f34,
+ alloy=0x70747a,bright=0xb4b8bc,walnut=0x5f3119,amber=0x7d431f,olive=0x565c40,sand=0x97805c,
+ brass=0xb78d49,crimson=0x8e2723,white=0xdfe8c4
 const sides=[-1,1]
+// Roughness and metalness for each finish. Metalness stays moderate: the arenas have no reflection map.
+function finish(c:number):[number,number]{
+ if(c===walnut||c===amber)return [.46,0]
+ if(c===rubber||c===0x604f39)return [.86,0]
+ if(c===poly||c===olive||c===sand||c===0x796044||c===0xa69c87||c===0x857e6c)return [.63,.03]
+ if(c===brass||c===0xbb9456)return [.3,.62]
+ if(c===alloy||c===bright)return [.27,.66]
+ if(c===crimson||c===white||c===0xff983c)return [.55,0]
+ return [.38,.58]
+}
+// A subclass keeps the shader change when a material is cloned.
+export class GunMaterial extends T.MeshStandardMaterial{
+ onBeforeCompile(shader:T.WebGLProgramParametersWithUniforms){
+  shader.vertexShader=shader.vertexShader
+   .replace('#include <common>','#include <common>\nattribute vec2 surf;varying vec2 vSurf;')
+   .replace('#include <begin_vertex>','#include <begin_vertex>\nvSurf=surf;')
+  shader.fragmentShader=shader.fragmentShader
+   .replace('#include <common>','#include <common>\nvarying vec2 vSurf;')
+   .replace('#include <roughnessmap_fragment>','#include <roughnessmap_fragment>\nroughnessFactor*=vSurf.x;')
+   .replace('#include <metalnessmap_fragment>','#include <metalnessmap_fragment>\nmetalnessFactor*=vSurf.y;')
+ }
+ customProgramCacheKey(){return 'gun-finish'}
+}
 const cache=new Map<number,T.Group>()
 export const support=[35,5,34,0,5,5,5,5,6,10,20,22,14,14,35,34,29,10,29,15,30,32,36,34,34]
 
@@ -28,28 +52,31 @@ function build(index:number){
    const ny=normal.getY(j),nz=normal.getZ(j),px=position.getX(j),py=position.getY(j)
    const edge=Math.abs(nz)>.14&&Math.abs(nz)<.94
    const grain=c===walnut||c===amber?1+.14*Math.sin(py*16+Math.sin(px*.35+py*2)*2)+.08*Math.sin(py*34+px*.8):1
-   const mul=(.79+.22*ny+(edge?.52:0))*grain
+   const mul=(.88+.12*ny+(edge?.16:0))*grain
    colors.setXYZ(j,shade.r*mul,shade.g*mul,shade.b*mul)
   }
   g.setAttribute('color',colors)
+  const surf=new Float32Array(position.count*2),[rough,metal]=finish(c)
+  for(let j=0;j<position.count;j++)surf.set([rough,metal],j*2)
+  g.setAttribute('surf',new T.BufferAttribute(surf,2))
   const name=(c===walnut||c===amber)&&layer==='body'?'wood':layer
   if(!layers.has(name))layers.set(name,[])
   layers.get(name)!.push(g)
  }
- function plate(c:number,width:number,outline:number[],z=0,r=.09){
+ function plate(c:number,width:number,outline:number[],z=0,r=.34){
   const shape=new T.Shape()
   for(let i=0;i<outline.length;i+=2){
    if(!i)shape.moveTo(outline[i],outline[i+1]);else shape.lineTo(outline[i],outline[i+1])
   }
   shape.closePath()
   const v=Math.min(width*.28,r)
-  put(c,new T.ExtrudeGeometry(shape,{depth:width-2*v,bevelEnabled:v>0,bevelSegments:1,bevelSize:v,bevelThickness:v}),0,0,z-width/2+v)
+  put(c,new T.ExtrudeGeometry(shape,{depth:width-2*v,bevelEnabled:v>0,bevelSegments:1,bevelSize:v,bevelThickness:v,bevelOffset:-v}),0,0,z-width/2+v)
  }
  function b(c:number,x:number,y:number,w:number,h:number,d:number,z=0,angle=0,r=.11){
   const corner=Math.min(r,w*.29,h*.29,d*.29)
   put(c,corner>.055?new RoundedBoxGeometry(w,h,d,1,corner):new T.BoxGeometry(w,h,d),x,y,z,0,0,angle)
  }
- function rod(c:number,x:number,y:number,length:number,r:number,z=0,axis='x',n=16){
+ function rod(c:number,x:number,y:number,length:number,r:number,z=0,axis='x',n=r>.8?18:10){
   put(c,new T.CylinderGeometry(r,r,length,n),x,y,z,axis==='z'?Math.PI/2:0,0,axis==='x'?Math.PI/2:0)
  }
  function link(c:number,x:number,y:number,u:number,v:number,h:number,d:number,z=0){
@@ -69,26 +96,34 @@ function build(index:number){
  }
  function muzzle(x:number,to:number,r=1.04,tip=1.48,ports=3){
   end=to
-  rod(steel,(x+to)/2,0,to-x,r)
-  rod(ink,to-2.2,0,4.4,tip)
-  rod(alloy,to-.35,0,.23,tip*1.03)
-  for(let i=0;i<ports;i++)rod(steel,to-1-i*.87,0,.43,tip*1.04)
-  rod(rubber,to,0,.2,tip);rod(0x04070b,to+.11,0,.07,tip*.62)
+  rod(steel,(x+to)/2,0,to-x,r*.9)
+  rod(steel,to-5,0,.7,r*1.12)
+  if(!ports){rod(ink,to-.3,0,.6,r);rod(0x04070b,to+.02,0,.06,r*.5);return}
+  const long=2.2+ports*.6
+  rod(blue,to-long/2,0,long,tip)
+  rod(steel,to-long+.2,0,.4,tip*1.06)
+  for(let i=0;i<6;i++){
+   const a=i*Math.PI/3+Math.PI/6
+   put(0x07090b,new T.BoxGeometry(long*.55,.28,tip*.42),to-long*.38,Math.sin(a)*(tip-.08),Math.cos(a)*(tip-.08),Math.PI/2-a)
+  }
+  rod(ink,to,0,.25,tip*.9);rod(0x04070b,to+.14,0,.05,tip*.5)
+ }
+ function bar(c:number,points:number[][],r:number,wide=1,z=0){
+   const path=new T.CatmullRomCurve3(points.map(([x,y])=>new T.Vector3(x,y,0)))
+   put(c,new T.TubeGeometry(path,10,r,6,false).scale(1,1,wide),0,0,z)
  }
  function trigger(x:number,y:number,w=5,d=1.25){
-  link(ink,x,y,x+1,y-3.3,.5,d)
-  link(ink,x+1,y-3.3,x+w,y-3.1,.46,d)
-  link(ink,x+w,y-3.1,x+w+.7,y,.52,d)
-  link(steel,x+2.6,y,x+2.2,y-1.5,.54,.65)
-  link(steel,x+2.2,y-1.5,x+2.95,y-2.5,.44,.65)
+  bar(ink,[[x,y+.2],[x+.4,y-2.1],[x+1.4,y-3.3],[x+w*.6,y-3.45],[x+w,y-3],[x+w+.7,y+.1]],.27,d*1.6)
+  bar(steel,[[x+2.7,y],[x+2.25,y-1.1],[x+2.35,y-1.9],[x+3,y-2.55]],.26,1.3)
  }
  function grip(x=0,y=-3,c=poly,tilt=3,len=11){
-  plate(c,3.65,[x-2.1,y+.7,x+2.1,y+.7,x+1.7,y-2,x+2.3-tilt,y-len+.3,x+2.8-tilt,y-len,x-2.6-tilt,y-len,x-2.2-tilt,y-len+1,x-1.5,y-2],0,.23)
+  const grooves=(t:number,angle:number)=>1+.075*Math.sin((t-.14)*Math.PI*6.4)*Math.max(0,Math.cos(angle))**4*(t>.14&&t<.8?1:0)
+  put(c,loft([[x,y+.7,0],[x-tilt*.22,y-len*.2,0],[x-tilt*.58,y-len*.58,0],[x-tilt,y-len+.5,0]],
+    [[2.15,1.5],[1.95,1.62],[2.25,1.86],[2.5,1.82]],{segs:18,sides:14,up:[1,0,0],square:3.2,cap:.35,bump:grooves}),0,0)
   for(const s of sides){
-   link(c===walnut?amber:rubber,x,y-2,x-tilt,y-len+1.4,2.94,.15,s*1.82)
-   for(let j=0;j<10;j++)b(c===walnut?walnut:ink,x-tilt*(.19+.068*j),y-2.4-j*(len-4)/10,2.45,.09,.08,s*1.92,.14,0)
+   for(let j=0;j<9;j++)b(c===walnut?amber:rubber,x-tilt*(.22+.065*j),y-2.4-j*(len-4)/9,2.5,.2,.1,s*1.78,.14,0)
   }
-  pin(x-tilt*.82,y-len+1.9,1.88,.24)
+  pin(x-tilt*.82,y-len+1.9,1.84,.24)
  }
  function mag(x:number,y:number,w:number,h:number,bend:number,c=steel,slant=0){
    layer='mag'
@@ -596,7 +631,7 @@ function build(index:number){
   projectUV(geo,14)
   geo.rotateY(Math.PI/2).scale(.01,.01,.01)
   const map=surface(part==='wood'?'wood':'gun')
-  const m=new T.Mesh(geo,new T.MeshStandardMaterial({vertexColors:true,metalness:part==='wood'?.02:.51,roughness:part==='wood'?.38:.44,map,bumpMap:map,bumpScale:.00039}))
+  const m=new T.Mesh(geo,new GunMaterial({vertexColors:true,metalness:1,roughness:1,map,bumpMap:map,bumpScale:.00039}))
   m.name=part;root.add(m)
  }
  for(const child of root.children)if(!child.name){

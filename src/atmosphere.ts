@@ -1,8 +1,9 @@
 import * as T from 'three'
 import {layouts} from './maps.ts'
 
+// Drawn after the opaque scene, so the cloud shader only runs where sky is visible.
 export function skyDome(horizon:number,zenith:number){
- return new T.Mesh(new T.SphereGeometry(172,36,22),new T.ShaderMaterial({
+ const sky=new T.Mesh(new T.SphereGeometry(172,36,22),new T.ShaderMaterial({
  side:T.BackSide,depthWrite:false,
  uniforms:{h:{value:new T.Color(horizon)},c:{value:new T.Color(zenith)}},
  vertexShader:'varying vec3 v;void main(){v=position;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}',
@@ -27,6 +28,8 @@ export function skyDome(horizon:number,zenith:number){
  #include <colorspace_fragment>
  }`
  }))
+ sky.renderOrder=2
+ return sky
 }
 // Baked soft contact, ground markings and weathering, in map coordinates.
 export function groundDetail(scene:T.Scene,id:number){
@@ -104,7 +107,7 @@ export function groundDetail(scene:T.Scene,id:number){
  g.shadowBlur=0
  }
  const tex=new T.CanvasTexture(canvas);tex.colorSpace=T.SRGBColorSpace;tex.anisotropy=8
- const m=new T.Mesh(new T.PlaneGeometry(w,h),new T.MeshStandardMaterial({transparent:true,map:tex,depthWrite:false,roughness:.85}))
+ const m=new T.Mesh(new T.PlaneGeometry(w,h),new T.MeshStandardMaterial({transparent:true,map:tex,depthWrite:false,roughness:.85,polygonOffset:true,polygonOffsetFactor:-1,polygonOffsetUnits:-2}))
  m.receiveShadow=true;m.rotation.x=-Math.PI*.5;m.position.set(cx,range?.001:-.006,cz)
  scene.add(m)
 }

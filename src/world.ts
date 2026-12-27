@@ -3,12 +3,50 @@ import { box, beam, tube, batch, container, crane, print } from './yard.ts'
 import { surface } from './material.ts'
 import { layouts, sites } from './maps.ts'
 import { landscape } from './coast.ts'
+import { skyDome, groundDetail } from './atmosphere.ts'
 
 const white = 0xe8edf0,
   gun = 0x243142,
   iron = 0x43576a,
   gold = 0xffb727,
   red = 0xe94a28
+// A cone whose rim is pulled into uneven, hanging branch tips.
+function bough(r: number, h: number, c: number, seed: number, x: number, y: number, z: number) {
+  const geo = new T.ConeGeometry(r, h, 14, 1, true)
+  const p = geo.attributes.position
+  for (let i = 0; i < p.count; i++) {
+    if (p.getY(i) > h * 0.4) continue
+    const a = Math.atan2(p.getZ(i), p.getX(i))
+    const k = 1 + 0.2 * Math.sin(a * 9 + seed) + 0.11 * Math.sin(a * 4 - seed * 2.3)
+    p.setXYZ(i, p.getX(i) * k, p.getY(i) - Math.max(0, k - 1) * h * 0.5, p.getZ(i) * k)
+  }
+  geo.computeVertexNormals()
+  const m = new T.Mesh(geo, new T.MeshStandardMaterial({ color: c, side: T.DoubleSide }))
+  m.position.set(x, y, z)
+  m.castShadow = m.receiveShadow = true
+  return m
+}
+function crate(g: T.Object3D, wood: number, frame: number, x: number, z: number, w: number, h: number, d: number) {
+  // Core, then horizontal planks with shadow gaps on all four sides.
+  box(g, 0x1d1a16, w - 0.12, h - 0.04, d - 0.12, x, h / 2, z)
+  const rows = Math.max(3, Math.round(h / 0.28)),
+    step = h / rows
+  for (let j = 0; j < rows; j++) box(g, wood, w - 0.04, step - 0.03, d - 0.04, x, step * (j + 0.5), z)
+  for (const sx of [-1, 1])
+    for (const sz of [-1, 1]) box(g, frame, 0.16, h + 0.02, 0.16, x + sx * (w / 2 - 0.08), h / 2, z + sz * (d / 2 - 0.08))
+  for (const y of [0.07, h - 0.07]) {
+    box(g, frame, w, 0.14, d, x, y, z)
+    for (const sx of [-1, 1])
+      for (const sz of [-1, 1]) box(g, gun, 0.19, 0.16, 0.19, x + sx * (w / 2 - 0.08), y, z + sz * (d / 2 - 0.08))
+  }
+  // A diagonal brace on each face.
+  for (const s of [-1, 1]) {
+    const front = z + s * (d / 2 - 0.01),
+      side = x + s * (w / 2 - 0.01)
+    beam(g, frame, 0.09, [x - w / 2 + 0.14, 0.14, front], [x + w / 2 - 0.14, h - 0.14, front])
+    beam(g, frame, 0.09, [side, 0.14, z - d / 2 + 0.14], [side, h - 0.14, z + d / 2 - 0.14])
+  }
+}
 export function level(id: number) {
   const scene = new T.Scene(),
     g = new T.Group()
@@ -18,24 +56,7 @@ export function level(id: number) {
   const haze = [0xb9dbe9, 0xffdbb7, 0xc6d9ef][id]
   scene.background = new T.Color(haze)
   scene.fog = new T.FogExp2(haze, snow ? 0.014 : 0.0105)
-  const sky = new T.Mesh(
-    new T.SphereGeometry(180, 32, 18),
-    new T.ShaderMaterial({
-      side: T.BackSide,
-      depthWrite: false,
-      uniforms: {
-        h: { value: new T.Color(haze) },
-        c: { value: new T.Color([0x3e91cf, 0xe48879, 0x5b84ba][id]) },
-      },
-      vertexShader:
-        'varying float y;void main(){y=position.y;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}',
-      fragmentShader: `varying float y;uniform vec3 h,c;
- void main(){gl_FragColor=vec4(mix(h,c,smoothstep(0.,93.,y)),1.);
- #include <colorspace_fragment>
- }`,
-    }),
-  )
-  scene.add(sky)
+  scene.add(skyDome(haze, [0x3e91cf, 0x86a3c8, 0x5b84ba][id]))
   const sun = new T.DirectionalLight(market ? 0xffdaab : 0xfff1dc, market ? 3.7 : 3.05)
   sun.position.set(-36, market ? 31 : 58, 28)
   sun.castShadow = true
@@ -50,6 +71,7 @@ export function level(id: number) {
   texture.needsUpdate = true
   floor.material.map = floor.material.bumpMap = texture
   floor.material.bumpScale = 0.017
+  groundDetail(scene, id)
   if (snow) {
     landscape(scene)
     const flakes = new T.BufferGeometry()
@@ -71,16 +93,19 @@ export function level(id: number) {
         const x = s * (35 + Math.sin(i) * 2),
           z = i * 5 - 49,
           h = 5 + ((i * 7) % 8)
-        tube(g, gun, 0.24, h, x, h / 2, z)
-        for (let j = 0; j < 4; j++)
-          for (let k = 0; k < 2; k++) {
-            const m = new T.Mesh(
-              new T.ConeGeometry((2.6 - j * 0.36) * (k ? 0.94 : 1), h * 0.48, 9),
-              new T.MeshStandardMaterial({ color: k ? white : 0x245255 }),
-            )
-            m.position.set(x, h * (0.43 + j * 0.17) + k * 0.39, z)
-            g.add(m)
-          }
+        const trunk = new T.Mesh(
+          new T.CylinderGeometry(0.08, 0.3, h, 8),
+          new T.MeshStandardMaterial({ color: 0x4a3a30 }),
+        )
+        trunk.position.set(x, h / 2, z)
+        g.add(trunk)
+        for (let j = 0; j < 6; j++) {
+          const spread = 2.5 - j * 0.35,
+            tall = h * 0.3,
+            y = h * (0.36 + j * 0.135)
+          g.add(bough(spread, tall, 0x25473f, i * 7 + j, x, y, z))
+          g.add(bough(spread * 0.72, tall * 0.55, 0xe4eef6, i * 7 + j, x, y + tall * 0.27, z))
+        }
       }
     for (const s of [-1, 1]) {
       tube(g, iron, 3.3, 17, s * 17, 8.5, -51)
@@ -147,13 +172,8 @@ export function level(id: number) {
       continue
     }
     if (type === 'crate') {
-      box(g, market ? 0x986239 : snow ? 0x5e7685 : 0x344e5a, w, h, d, x, h / 2, z)
-      for (const s of [-1, 1]) {
-        box(g, gun, 0.115, h + 0.06, d + 0.07, x + w * s * 0.35, h * 0.5, z)
-        box(g, iron, w + 0.03, 0.14, d + 0.05, x, h * 0.5 + s * h * 0.42, z)
-        box(g, gold, 0.35, 0.22, 0.05, x - w * 0.23, h * 0.7, z + s * d * 0.5)
-      }
-      if (snow) box(g, white, w + 0.035, 0.08, d + 0.04, x, h, z)
+      crate(g, market ? 0x8a5a34 : snow ? 0x56665a : 0x6b6a48, market ? 0x6c4326 : snow ? 0x3f4c43 : 0x4f4e35, x, z, w, h, d)
+      if (snow) box(g, white, w - 0.06, 0.07, d - 0.06, x, h + 0.03, z)
       continue
     }
     const color = market ? [0xcb8a69, 0xa17454, 0xffdda5, 0x709d93][n % 4] : snow ? 0xb3c8d6 : 0x99a9b3

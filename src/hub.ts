@@ -1,4 +1,4 @@
-import {library,inspect} from './showcase.ts'
+import {library,inspect,rest} from './showcase.ts'
 import {replica} from './arsenal.ts'
 import * as T from 'three'
 import { level, operator } from './world.ts'
@@ -102,6 +102,17 @@ type Pref = {
   cross: number
   quality: number
   keys: Record<Action, string>
+}
+// Releases what the graphics card holds. Anything still shared is uploaded again when next drawn.
+function discard(scene: T.Scene) {
+  scene.traverse((o: any) => {
+    o.geometry?.dispose()
+    for (const m of [o.material ?? []].flat()) {
+      m.map?.dispose()
+      m.dispose()
+    }
+    if (o.isInstancedMesh || o.isLight) o.dispose()
+  })
 }
 export class Hub {
   visible = true
@@ -277,7 +288,7 @@ export class Hub {
           this.profile = msg
           this.redraw()
           if (this.page === 'chat') this.chatLog()
-          if (this.page === 'party') this.act('party')
+          if (this.page === 'party') this.refreshParty()
           break
         case 'closed':
           this.home()
@@ -301,6 +312,16 @@ export class Hub {
           this.note(msg.message)
       }
     }
+  }
+  // The lobby changes whenever anyone connects or chats: keep the name being typed.
+  refreshParty() {
+    const typed = document.getElementById('friend')
+    const focused = typed === document.activeElement
+    this.act('party')
+    const next = document.getElementById('friend')
+    if (!typed || !next) return
+    next.replaceWith(typed)
+    if (focused) typed.focus()
   }
   sync() {
     // Sliders fire many events; send only the final value.
@@ -388,6 +409,7 @@ export class Hub {
       '</div>'
   }
   panel(id: string, title: string, html: string) {
+    if (id !== 'arsenal') rest()
     this.page = id
     this.held.clear()
     this.pressed = false
@@ -411,6 +433,7 @@ export class Hub {
       return
     }
     this.page = ''
+    rest()
     show('panel', false)
     if (this.inGame) this.lock()
   }
@@ -799,9 +822,12 @@ export class Hub {
   apply(s: Snapshot) {
     const p = s.players.find((v) => v.id === s.me)!
     const spawn = !this.my || (!this.my.hp && p.hp) || s.round !== this.state?.round
+    // A room joined by code can be on another map, whose shadows were never drawn.
+    if (s.config.map !== this.config.map) this.renderer.shadowMap.needsUpdate = true
     this.config = s.config
     if (spawn) {
-      this.yaw = p.yaw
+      // Face the way the server spawns players. p.yaw may already hold the last round's input.
+      this.yaw = p.z > 0 ? 0 : Math.PI
       this.pitch = this.kick = 0
       this.pending = []
       this.position = { x: p.x, z: p.z }
@@ -816,7 +842,9 @@ export class Hub {
     if (!this.local) {
       this.pending = this.pending.filter((f) => f.input.seq > p.seq)
       const target = { x: p.x, z: p.z }
-      for (const f of this.pending) predict(s.config.map, target, f.input, p.gun, f.dt)
+      // The server ignores movement while buying, between rounds and when dead.
+      if (p.hp && (s.phase === 'live' || s.phase === 'bomb'))
+        for (const f of this.pending) predict(s.config.map, target, f.input, p.gun, f.dt)
       const weight = dist(this.position, target) > 1.5 ? 1 : 0.36
       this.position.x += (target.x - this.position.x) * weight
       this.position.z += (target.z - this.position.z) * weight
@@ -1017,9 +1045,17 @@ export class Hub {
     if (this.held.has('stats')) markup($('board'), this.board())
     this.radar()
   }
+  // A built map holds tens of MB, so the others are freed and rebuilt when picked again.
+  area(id: number) {
+    if (this.areas[id]) return this.areas[id]
+    this.areas.forEach(discard)
+    this.areas = []
+    this.renderer.shadowMap.needsUpdate = true
+    return (this.areas[id] = level(id))
+  }
   update(now: number, dt: number) {
     const id = this.config.map,
-      scene = (this.areas[id] ??= level(id)),
+      scene = this.area(id),
       camera = this.camera
     const snow = scene.getObjectByName('snow')
     if (snow) snow.position.y = 9 - ((now * 0.0018) % 8)
@@ -1053,14 +1089,18 @@ export class Hub {
     if (this.local) {
       if (this.page !== 'pause') {
         this.tick += dt
+        const due = this.tick >= 1 / 60
         while (this.tick >= 1 / 60) {
           this.local.players[0].input = input
           this.local.tick()
           this.tick -= 1 / 60
           this.pressed = false
         }
-        this.apply(this.local.snapshot(0))
-        this.local.events = []
+        // On screens faster than 60 Hz most frames have nothing new to copy.
+        if (due) {
+          this.apply(this.local.snapshot(0))
+          this.local.events = []
+        }
       }
     } else {
       this.sinceInput += dt

@@ -550,7 +550,9 @@ export class Match {
       )
     else if (!alive(1 - this.attack) && this.players.some((p) => p.team !== this.attack))
       this.finish(this.attack, '수비팀 전멸')
-    else if (this.site < 0 && !alive(this.attack)) this.finish(1 - this.attack, '공격팀 전멸')
+    // A team with no members (a match without bots) has not been eliminated.
+    else if (this.site < 0 && !alive(this.attack) && this.players.some((p) => p.team === this.attack))
+      this.finish(1 - this.attack, '공격팀 전멸')
   }
   snapshot(me: number) {
     const self = this.players.find((p) => p.id === me)!

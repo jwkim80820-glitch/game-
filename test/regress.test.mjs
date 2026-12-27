@@ -49,6 +49,16 @@ test('one bot defuses while the others cover', () => {
   for (let i = 0; i < 450; i++) m.tick()
   assert.equal(m.message, '폭탄 해체')
 })
+test('an empty attacking team is not reported as eliminated', () => {
+  const m = idle({ bots: 0 })
+  m.round = 8
+  m.begin()
+  assert.equal(m.attack, 1)
+  m.phase = 'live'
+  m.time = 100
+  m.tick()
+  assert.equal(m.phase, 'live', m.message)
+})
 test('weapons can be dropped after the bomb is planted', () => {
   const m = idle({})
   m.phase = 'bomb'

@@ -79,6 +79,11 @@ export function inspect(id:number,range:(id:number)=>void){
  }
  set(id)
 }
+// The viewer keeps its own graphics context; give back its large frame buffer.
+export function rest(){
+ studio?.observer?.disconnect()
+ studio?.renderer.setSize(1,1,false)
+}
 export function library(){
  return '<div class="armList">'+order.map((i,j)=>(!j||weapons[order[j-1]].kind!==weapons[i].kind?'<h4>'+weapons[i].kind+'</h4>':'')+'<button data-act="gun'+i+'">'+weapons[i].name+'</button>').join('')+'</div><div id="inspect"></div>'
 }

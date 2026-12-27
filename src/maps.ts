@@ -85,6 +85,13 @@ export function barrier(id: number, a: Point, b: Point, y = 1.56, end = 1.45) {
   }
   return depth
 }
+// Which grid cells a bot may stand on. Walls never move, so each map is tested once.
+const grids: Uint8Array[] = []
+function walkable(id: number) {
+  return (grids[id] ??= Uint8Array.from({ length: 65 * 95 }, (_, i) =>
+    +free(id, (i % 65) - 32, Math.floor(i / 65) - 47, 0.46),
+  ))
+}
 // Shared flow fields. One grid per destination, reused by bots moving towards the same site.
 const flows = new Map<string, Int32Array>()
 export function waypoint(id: number, p: Point, b: Point) {
@@ -96,14 +103,13 @@ export function waypoint(id: number, p: Point, b: Point) {
   let field = flows.get(key)
   if (!field) {
     const arr = new Int32Array(65 * 95).fill(-1),
-      queue = [dst]
+      queue = [dst],
+      open = walkable(id)
     arr[dst] = dst
     for (let i = 0; i < queue.length; i++) {
       const v = queue[i]
       for (const n of [v - 1, v + 1, v - 65, v + 65]) {
-        if (arr[n] !== -1) continue
-        const t = point(n)
-        if (free(id, t.x, t.z, 0.46)) {
+        if (arr[n] === -1 && open[n]) {
           arr[n] = v
           queue.push(n)
         }

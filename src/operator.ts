@@ -2,31 +2,16 @@ import * as T from 'three'
 import {box,beam,tube,batch,V} from './yard.ts'
 import {replica,support} from './arsenal.ts'
 import {model,weapons} from './rules.ts'
+import {loft} from './shape.ts'
 
 const kit=new Map<string,T.Group>()
 const dark=0x161c22, boot=0x282a2c, trim=0x687379, buckle=0xa7a598
-const ink=0x0c121b
+const ink=0x0c121b, skinTone=0xa9785c
 const up=new V(0,1,0)
 const pos=(x:number,y:number,z:number)=>new V(x,y,z)
 function form(g:T.Group,c:number,x:number,y:number,z:number,w:number,h:number,d:number){
  const m=new T.Mesh(new T.SphereGeometry(1,12,8),new T.MeshStandardMaterial({color:c}))
  m.position.set(x,y,z);m.scale.set(w,h,d);g.add(m);return m
-}
-// Elliptic sections from bottom to top. Each row gives height, radii and centre offset.
-function shell(g:T.Group,c:number,rows:number[][]){
- const verts:number[]=[],idx:number[]=[],uv:number[]=[]
- const n=16
- rows.forEach(([y,w,d,z=0],j)=>{
- for(let i=0;i<n;i++){
- const a=i*Math.PI*2/n
- verts.push(w*Math.cos(a),y,d*Math.sin(a)+z);uv.push(i/n,j)
- if(j){const k=j*n+i,l=j*n+(i+1)%n;idx.push(k-n,k,l,l,l-n,k-n)}
- }
- })
- const geo=new T.BufferGeometry()
- geo.setAttribute('position',new T.Float32BufferAttribute(verts,3))
- geo.setAttribute('uv',new T.Float32BufferAttribute(uv,2));geo.setIndex(idx);geo.computeVertexNormals()
- g.add(new T.Mesh(geo,new T.MeshStandardMaterial({color:c,side:T.DoubleSide})))
 }
 let contact:T.Mesh|undefined
 function shadow(){
@@ -55,102 +40,124 @@ export function operator(team:number){
  const obj=kit.get(key)!.clone();parent.add(obj);return obj
  }
  root.add(upper,shadow());upper.add(gun)
+ // One lofted surface. Each row is [x, y, z, half width, half depth].
+ function skin(g:T.Group,c:number,rows:number[][],options:Parameters<typeof loft>[2]={}){
+  const m=new T.Mesh(loft(rows.map(r=>r.slice(0,3)),rows.map(r=>r.slice(3)),{up:[1,0,0],...options,segs:Math.ceil((options.segs??14)*.55),sides:Math.ceil((options.sides??16)*.6)}),
+   new T.MeshStandardMaterial({color:c}))
+  g.add(m);return m
+ }
+ // Cloth gathers where a limb bends.
+ const creases=(from:number,to:number)=>(t:number,angle:number)=>t>from&&t<to?1+.06*Math.sin((t-from)*95+Math.sin(angle*2)*2):1
  piece(upper,'torso',g=>{
- shell(g,cloth,[[-.1,.05,.05],[-.05,.194,.133],[.122,.171,.138],[.3,.211,.14],[.47,.244,.121],[.531,.157,.109],[.55,.066,.08]])
- shell(g,armor,[[.108,.163,.128],[.13,.211,.157],[.38,.239,.178],[.486,.213,.159],[.525,.123,.115]])
- shell(g,dark,[[.028,.197,.15],[.1,.201,.15],[.108,.174,.128]])
- box(g,buckle,.083,.052,.019,0,.066,-.152)
- box(g,ink,.052,.031,.011,0,.067,-.165)
- for(const s of [-1,1]){
-  box(g,armor,.091,.118,.128,s*.204,.059,.014)
-  box(g,web,.102,.043,.139,s*.207,.093,.014)
-  beam(g,web,.064,[s*.123,.375,-.121],[s*.154,.526,-.088])
-  beam(g,web,.064,[s*.154,.526,-.088],[s*.142,.478,.137])
-  box(g,ink,.061,.044,.03,s*.146,.462,-.139)
-  box(g,buckle,.046,.012,.033,s*.146,.465,-.142)
- }
- for(let j=-2;j<=2;j++){
- const x=j*.074,z=-.197+.012*j*j
- box(g,ink,.061,.184,.05,x,.25,z)
- box(g,web,.069,.123,.074,x,.216,z)
- box(g,armor,.071,.032,.079,x,.249,z)
- box(g,trim,.019,.025,.008,x,.211,z-.038)
- }
- box(g,dark,.23,.091,.028,0,.411,-.17)
- box(g,paint,.213,.04,.029,0,.415,-.172)
- for(const s of [-1,0,1])box(g,light,.014,.028,.008,s*.029,.414,-.19).rotation.z=.42
- form(g,armor,0,.296,.169,.197,.216,.114)
- box(g,dark,.284,.32,.115,0,.287,.221)
- box(g,web,.274,.192,.053,0,.23,.29)
- for(let j=0;j<4;j++)box(g,armor,.27,.023,.022,0,.168+j*.042,.319)
- box(g,paint,.258,.047,.022,0,.391,.283)
- for(const s of [-1,1])box(g,dark,.029,.314,.024,.091*s,.264,.315)
- box(g,dark,.078,.202,.08,-.187,.37,.186)
- tube(g,ink,.007,.237,-.21,.563,.191)
- for(let j=0;j<4;j++)form(g,j%2?cloth:armor,0,.524+.016*j,-.027,.155-j*.009,.038,.125).rotation.z=.064*(j-2)
+  // Pelvis, waist, ribcage, chest and the slope of the shoulders.
+  skin(g,cloth,[[0,-.11,.004,.09,.07],[0,-.015,.006,.172,.118],[0,.075,.008,.158,.112],[0,.165,.006,.15,.11],
+   [0,.255,.004,.176,.128],[0,.345,0,.208,.142],[0,.43,.002,.226,.132],[0,.5,.012,.17,.108],[0,.575,.008,.066,.066]],{square:2.5,segs:28,sides:24})
+  // Plate carrier wrapped around the ribs, with shoulder straps.
+  skin(g,armor,[[0,.125,.004,.17,.14],[0,.22,0,.19,.156],[0,.32,-.004,.2,.168],[0,.415,0,.188,.158],[0,.45,.004,.16,.13]],{square:4,cap:.12,sides:24})
+  for(const s of [-1,1]){
+   skin(g,web,[[s*.108,.405,-.158,.036,.012],[s*.13,.5,-.108,.038,.014],[s*.14,.535,-.004,.04,.015],[s*.128,.49,.104,.038,.014],[s*.11,.41,.158,.036,.012]],{segs:18,sides:10,square:4})
+   box(g,buckle,.05,.014,.02,s*.119,.452,-.142).rotation.x=-.5
+  }
+  // Duty belt, buckle and side pouches.
+  skin(g,dark,[[0,.03,.006,.178,.126],[0,.062,.006,.176,.126],[0,.095,.008,.167,.121]],{square:2.6,cap:.08,sides:24})
+  box(g,buckle,.064,.042,.016,0,.062,-.124)
+  for(const s of [-1,1]){
+   skin(g,armor,[[s*.19,.0,.02,.028,.047],[s*.192,.052,.02,.033,.054],[s*.19,.1,.02,.029,.048]],{square:5,cap:.35})
+   box(g,web,.064,.012,.1,s*.19,.092,.02)
+  }
+  // Three magazine pouches with flaps and pull tabs.
+  for(let j=-1;j<=1;j++){
+   const x=j*.089,z=-.172+.02*Math.abs(j)
+   skin(g,web,[[x,.155,z,.038,.022],[x,.215,z-.006,.041,.028],[x,.27,z-.004,.039,.024]],{square:5,cap:.3})
+   box(g,armor,.078,.03,.052,x,.274,z-.006)
+   box(g,ink,.022,.05,.008,x,.258,z-.035)
+  }
+  // Name tape and team stripe.
+  box(g,dark,.2,.062,.014,0,.375,-.172).rotation.x=-.05
+  box(g,paint,.17,.02,.016,0,.378,-.176).rotation.x=-.05
+  // Pack, radio and antenna.
+  skin(g,dark,[[0,.14,.19,.11,.05],[0,.22,.215,.132,.072],[0,.33,.212,.128,.068],[0,.405,.185,.098,.042]],{square:3.6,sides:20})
+  skin(g,web,[[0,.175,.268,.092,.022],[0,.235,.284,.098,.028],[0,.3,.27,.09,.022]],{square:4})
+  for(const s of [-1,1])box(g,armor,.022,.24,.012,s*.078,.26,.29)
+  box(g,paint,.19,.03,.012,0,.355,.282)
+  box(g,dark,.058,.15,.05,-.162,.37,.168)
+  tube(g,ink,.006,.2,-.168,.545,.172)
  })
  const head=piece(upper,'head',g=>{
- shell(g,dark,[[-.156,.054,.073,-.048],[-.118,.089,.103,-.045],[-.052,.115,.125,-.015],[.07,.119,.133],[.145,.07,.08]])
- form(g,ink,0,.001,-.111,.127,.062,.064)
- for(const s of [-1,1]){
- const x=s*.055
- form(g,paint,x,.004,-.148,.054,.036,.031).rotation.y=-s*.29
- form(g,light,x,.015,-.17,.043,.009,.008).rotation.y=-s*.28
- form(g,armor,s*.122,-.009,.018,.031,.071,.06)
- form(g,dark,s*.143,-.016,.019,.018,.05,.043)
- beam(g,web,.014,[s*.136,.064,-.074],[s*.153,.004,.014])
- beam(g,web,.017,[s*.12,-.043,.003],[s*.064,-.136,-.086])
- }
- form(g,armor,0,-.086,-.124,.079,.069,.052)
- for(let j=-2;j<=2;j++)box(g,ink,.01,.047,.013,j*.019,-.089,-.173+j*j*.004)
- beam(g,ink,.009,[-.145,-.033,-.021],[-.126,-.112,-.133])
- beam(g,ink,.009,[-.126,-.112,-.133],[-.083,-.119,-.163])
- form(g,dark,-.079,-.119,-.163,.022,.014,.013)
- shell(g,armor,[[.043,.143,.174],[.078,.146,.167],[.133,.122,.141],[.166,.082,.102],[.18,0,0]])
- shell(g,dark,[[.036,.146,.177],[.054,.148,.179]])
- box(g,ink,.071,.063,.028,0,.093,-.164)
- box(g,trim,.048,.041,.018,0,.093,-.184)
- box(g,dark,.033,.029,.016,0,.093,-.196)
- box(g,paint,.152,.023,.031,0,.073,.151)
- for(const s of [-1,1]){
-  box(g,web,.019,.037,.14,s*.137,.071,.001)
-  for(let j=-2;j<=2;j++)box(g,dark,.021,.022,.011,s*.14,.072,j*.025)
- }
+  // Neck, jaw and skull under a balaclava; only the eyes are bare.
+  skin(g,dark,[[0,-.19,.012,.062,.062],[0,-.13,.006,.058,.062],[0,-.092,-.016,.072,.086],[0,-.048,-.012,.094,.11],
+   [0,.004,-.004,.104,.118],[0,.055,0,.108,.122],[0,.108,.004,.094,.108],[0,.146,.008,.05,.062]],{segs:24,sides:22})
+  skin(g,skinTone,[[-.066,.006,-.103,.016,.012],[-.033,.01,-.116,.021,.013],[0,.008,-.115,.016,.012],[.033,.01,-.116,.021,.013],[.066,.006,-.103,.016,.012]],{up:[0,1,0],segs:12,sides:10})
+  skin(g,dark,[[0,-.008,-.116,.011,.012],[0,-.036,-.128,.017,.016],[0,-.052,-.112,.014,.012]],{segs:6,sides:10})
+  // Ballistic goggles: one curved lens in a frame, with the strap around the head.
+  const arc=[[-.098,.014,-.082],[-.062,.016,-.122],[0,.015,-.134],[.062,.016,-.122],[.098,.014,-.082]]
+  const band=(c:number,h:number,d:number,out:number)=>skin(g,c,arc.map(([x,y,z])=>[x*out,y,z*out,h,d]),{up:[0,1,0],segs:20,sides:12,square:3})
+  band(ink,.029,.009,1)
+  band(paint,.022,.008,1.05)
+  box(g,light,.1,.004,.004,0,.027,-.149)
+  for(const s of [-1,1]){
+   beam(g,web,.022,[s*.098,.016,-.082],[s*.116,.024,.012])
+   // Ear cup, microphone boom and chin strap.
+   skin(g,armor,[[s*.108,-.044,.018,.012,.03],[s*.124,-.004,.02,.022,.044],[s*.11,.042,.018,.012,.03]],{up:[1,0,0],segs:10,sides:14})
+   beam(g,dark,.014,[s*.118,-.035,.012],[s*.066,-.112,-.072])
+  }
+  beam(g,ink,.008,[-.124,-.028,-.004],[-.09,-.078,-.1])
+  beam(g,ink,.008,[-.09,-.078,-.1],[-.032,-.078,-.13])
+  form(g,ink,-.032,-.078,-.13,.016,.012,.012)
+  // Helmet: a single dome cut low at the back, with rim, night-vision mount and rails.
+  skin(g,armor,[[0,.048,.008,.134,.152],[0,.085,.01,.136,.154],[0,.125,.01,.12,.138],[0,.158,.01,.092,.106],[0,.178,.01,.045,.052]],{cap:.25,sides:24,segs:20})
+  skin(g,dark,[[0,.042,.008,.138,.156],[0,.055,.008,.14,.158],[0,.066,.009,.137,.155]],{cap:0,sides:24,segs:4})
+  skin(g,armor,[[0,-.012,.098,.098,.052],[0,.02,.09,.112,.062],[0,.055,.07,.124,.085]],{cap:.2})
+  box(g,ink,.056,.05,.018,0,.098,-.143).rotation.x=.3
+  box(g,trim,.034,.03,.012,0,.1,-.155).rotation.x=.3
+  box(g,paint,.11,.02,.014,0,.075,.163)
+  for(const s of [-1,1]){
+   box(g,web,.014,.028,.13,s*.136,.078,.008)
+   for(let j=-2;j<=2;j++)box(g,ink,.017,.016,.01,s*.138,.079,.008+j*.024)
+  }
  })
  const limbs=[-1,1].map(s=>{
- const arm=piece(upper,'arm',g=>{
- form(g,cloth,0,.16,0,.093,.218,.095)
- tube(g,armor,.097,.105,0,.224,0)
- tube(g,paint,.1,.052,0,.219,0)
- form(g,armor,0,.016,0,.086,.089,.088)
- })
- const wrist=piece(upper,'wrist',g=>{
- form(g,cloth,0,.152,0,.078,.182,.077)
- for(let j=0;j<3;j++)tube(g,web,.078,.019,0,.09+j*.037,0,10)
- tube(g,dark,.063,.082,0,.254,0)
- form(g,boot,0,.321,0,.061,.082,.056)
- })
- const thigh=piece(root,'thigh'+s,g=>{
- form(g,cloth,0,.245,0,.112,.29,.126)
- tube(g,armor,.116,.052,0,.207,0)
- box(g,web,.078,.163,.157,s*.094,.274,0)
- box(g,armor,.088,.047,.166,s*.098,.32,0)
- box(g,trim,.006,.026,.036,s*.144,.284,0)
- })
- const shin=piece(root,'shin',g=>{
- form(g,cloth,0,.234,.013,.088,.256,.094)
- for(let j=0;j<4;j++)form(g,j===3?armor:web,0,.121+j*.047,0,.092,.036,.095).rotation.x=.12*(j%2?1:-1)
- form(g,dark,0,.43,-.038,.097,.102,.097)
- form(g,web,0,.43,-.099,.081,.083,.048)
- for(let j=0;j<3;j++)box(g,armor,.103,.012,.015,0,.411+j*.024,-.143)
- })
- const shoe=piece(root,'shoe',g=>{
- form(g,boot,0,.045,-.05,.096,.069,.164)
- form(g,dark,0,.113,.008,.094,.123,.103)
- box(g,ink,.168,.039,.281,0,.025,-.051)
- for(let j=0;j<4;j++)box(g,trim,.093,.009,.015,0,.108+j*.017,-.125+j*.013)
- })
- return {arm,wrist,thigh,shin,shoe,s}
+  const arm=piece(upper,'arm',g=>{
+   // Elbow to shoulder: joint, biceps and the round of the deltoid.
+   skin(g,cloth,[[0,-.012,0,.056,.058],[0,.07,0,.064,.067],[0,.165,.002,.072,.076],[0,.255,0,.078,.079],[0,.322,0,.066,.066]],{bump:creases(0,.3)})
+   skin(g,paint,[[0,.182,.002,.076,.08],[0,.2,.002,.077,.081],[0,.218,.001,.078,.08]],{cap:.06,segs:4})
+   skin(g,armor,[[0,-.022,.012,.05,.05],[0,.012,.02,.064,.056],[0,.052,.012,.05,.05]],{square:3})
+  })
+  const wrist=piece(upper,'wrist',g=>{
+   skin(g,cloth,[[0,0,0,.055,.058],[0,.075,0,.062,.063],[0,.15,0,.049,.052],[0,.235,0,.035,.038]],{bump:creases(0,.35)})
+   // Glove: cuff, palm, knuckle guard, curled fingers and thumb.
+   skin(g,dark,[[0,.218,0,.041,.043],[0,.245,0,.043,.045],[0,.268,0,.037,.039]],{cap:.1,segs:4})
+   skin(g,boot,[[0,.258,0,.034,.024],[0,.298,-.002,.045,.028],[0,.338,-.004,.043,.024]],{square:3})
+   box(g,dark,.078,.022,.022,0,.332,.02)
+   for(let j=0;j<4;j++){
+    const x=(j-1.5)*.021
+    skin(g,boot,[[x,.33,.004,.0115,.0115],[x,.368,-.004,.011,.011],[x,.366,-.033,.01,.01],[x,.338,-.04,.009,.009]],{segs:10,sides:8})
+   }
+   skin(g,boot,[[.03,.272,-.012,.016,.016],[.043,.31,-.028,.013,.013],[.028,.34,-.038,.01,.01]],{segs:8,sides:8})
+  })
+  const thigh=piece(root,'thigh'+s,g=>{
+   // Knee to hip.
+   skin(g,cloth,[[0,-.015,0,.064,.068],[0,.11,.004,.074,.08],[0,.23,.006,.09,.098],[0,.35,.004,.102,.108],[0,.455,0,.087,.092]],{bump:creases(0,.22)})
+   skin(g,dark,[[0,.268,.004,.098,.105],[0,.29,.004,.1,.108],[0,.312,.004,.103,.11]],{cap:.05,segs:3})
+   skin(g,web,[[s*.092,.19,.006,.026,.052],[s*.104,.262,.006,.03,.064],[s*.104,.33,.006,.026,.056]],{square:5,cap:.3})
+   box(g,armor,.036,.022,.12,s*.118,.318,.006)
+   box(g,trim,.006,.018,.03,s*.138,.317,-.02)
+  })
+  const shin=piece(root,'shin',g=>{
+   // Ankle to knee, with the calf behind and the trouser leg bloused into the boot.
+   skin(g,cloth,[[0,.012,0,.052,.058],[0,.085,.002,.064,.07],[0,.14,.006,.056,.062],[0,.245,.02,.072,.084],[0,.34,.012,.07,.078],[0,.435,0,.064,.068]],{bump:creases(0,.3),segs:22})
+   skin(g,armor,[[0,.352,-.052,.046,.018],[0,.392,-.066,.064,.028],[0,.438,-.07,.066,.03],[0,.488,-.05,.042,.018]],{square:2.6,segs:12})
+   skin(g,dark,[[0,.412,-.084,.04,.012],[0,.436,-.092,.044,.014],[0,.462,-.084,.038,.012]],{square:3,segs:6})
+   for(const y of [.375,.468])skin(g,ink,[[0,y-.009,0,.069,.074],[0,y+.009,0,.069,.074]],{cap:.05,segs:2})
+  })
+  const shoe=piece(root,'shoe',g=>{
+   // Boot upper from heel to toe cap, ankle collar, sole and laces.
+   skin(g,boot,[[0,.062,.078,.046,.052],[0,.066,.02,.062,.066],[0,.058,-.056,.062,.05],[0,.046,-.124,.062,.038],[0,.04,-.175,.046,.03]],{up:[1,0,0],square:2.6,segs:18})
+   skin(g,boot,[[0,.07,.022,.064,.07],[0,.125,.024,.059,.064],[0,.18,.02,.064,.07]],{cap:.15})
+   skin(g,ink,[[0,.018,.092,.054,.018],[0,.018,.02,.072,.019],[0,.018,-.08,.072,.019],[0,.018,-.19,.048,.017]],{up:[1,0,0],square:4,cap:.4,segs:14})
+   for(let j=0;j<4;j++)box(g,trim,.062,.007,.012,0,.142-j*.019,-.046-j*.022).rotation.x=-.7
+  })
+  return {arm,wrist,thigh,shin,shoe,s}
  })
  const segment=(obj:T.Group,from:T.Vector3,to:T.Vector3,len:number)=>{
  const vec=to.clone().sub(from)
