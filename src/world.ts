@@ -47,6 +47,10 @@ function crate(g: T.Object3D, wood: number, frame: number, x: number, z: number,
     beam(g, frame, 0.09, [side, 0.14, z - d / 2 + 0.14], [side, h - 0.14, z + d / 2 - 0.14])
   }
 }
+const shops = [
+  '남도청과', '바다상회', '중앙철물', '새벽국수', '대성건어물', '은하세탁', '삼거리분식', '제일전파사', '우리약국',
+  '형제정육점', '고려지업사', '동백미용실', '만물수선',
+]
 export function level(id: number) {
   const scene = new T.Scene(),
     g = new T.Group()
@@ -234,15 +238,17 @@ export function level(id: number) {
       box(f, gun, span * 0.68, 3.46, 0.12, 0, 1.73, 0.04)
       if (market) {
         const paint = [0xad3425, 0x087e7d, 0x3c5480, 0xd48323][n % 4]
-        box(f, paint, span * 0.81, 1.23, 0.15, 0, 3.75, 0.12)
+        // Low stalls carry their sign on the roof, where the eaves cannot cover it.
+        const signY = h < 5 ? h + 0.85 : 3.75
+        box(f, paint, span * 0.81, 1.23, 0.15, 0, signY, 0.12)
         if (side < 2 || side === 3)
           print(
             scene,
-            ['남도 청과', '바다 상회', '중앙 시장', '새벽 국수'][n % 4],
+            shops[(n * 5 + side * 3) % shops.length],
             Math.min(4, span * 0.7),
             0.81,
             f.position.x + 0.21 * Math.sin(rot),
-            3.75,
+            signY,
             f.position.z + 0.21 * Math.cos(rot),
             rot,
           )
@@ -293,7 +299,7 @@ export function level(id: number) {
         if (side === 0)
           print(
             scene,
-            snow ? 'NORTH  /  0' + n : 'PIER  0' + n,
+            snow ? n + '번 격납고' : n + '번 창고',
             span * 0.54,
             0.86,
             x,

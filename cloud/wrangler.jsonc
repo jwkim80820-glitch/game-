@@ -1,0 +1,15 @@
+{
+  "name": "breakline",
+  "main": "worker.js",
+  "compatibility_date": "2026-12-01",
+  "compatibility_flags": ["nodejs_compat"],
+  "assets": { "directory": "./public", "binding": "ASSETS", "run_worker_first": true },
+  "durable_objects": { "bindings": [{ "name": "LOBBY", "class_name": "Lobby" }] },
+  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["Lobby"] }],
+  // Plain settings, not secrets. Passwords and session tokens are stored only as hashes.
+  "vars": {
+    "SIGNUP": "open",
+    "SESSION_DAYS": "30",
+    "MIN_PASSWORD": "8"
+  }
+}

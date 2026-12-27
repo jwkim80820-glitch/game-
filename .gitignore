@@ -7,3 +7,7 @@ release/
 runtime.cjs
 *.sqlite*
 
+skills/
+
+cloud/public/
+.wrangler/

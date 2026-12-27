@@ -46,10 +46,10 @@ export class Showcase {
  mount(id:number,next:(id:number)=>void,range:(id:number)=>void){
   const parent=document.getElementById('inspect')!,w=weapons[id],index=order.indexOf(id)
   this.setup(id)
-  parent.innerHTML=`<div class="serial">BL &nbsp; / &nbsp; ${w.kind}　 ${String(index+1).padStart(2,'0')} / 24</div><h3>${w.name}</h3>
+  parent.innerHTML=`<h3>${w.name}</h3><div class="caption">${w.kind}. ${details[id].replaceAll(' · ',', ')}</div>
   <div id="turntable"><button id="older" aria-label="이전 총기">‹</button><button id="newer" aria-label="다음 총기">›</button></div>
-  <div class="caption">${details[id]}</div><div class="readout">${[['가격','₡ '+w.price],['탄창',w.mag+'발'],['연사력',w.rpm+' RPM'],['재장전',w.reload+'초']].map(([k,v])=>'<div>'+k+'<b>'+v+'</b></div>').join('')}</div>
-  <div class="inspectBar"><span>드래그로 회전 · 휠로 확대</span><button id="restoreView">시점 초기화</button><button id="testGun">사격장에서 사용　→</button></div>`
+  <div class="readout">${[['가격','$'+w.price],['탄창',w.mag+'발'],['분당 발사',w.rpm+'발'],['재장전',w.reload+'초']].map(([k,v])=>'<div>'+k+'<b>'+v+'</b></div>').join('')}</div>
+  <div class="inspectBar"><span>끌어서 돌리고, 휠로 확대합니다</span><button id="restoreView" class="secondary">처음 시점</button><button id="testGun" class="start">사격장에서 쏴 보기</button></div>`
   const area=document.getElementById('turntable')!,cv=this.renderer.domElement
   area.prepend(cv)
   const draw=()=>{const w=area.clientWidth,h=area.clientHeight;if(!w||!h)return;const r=Math.min(2,1800/w,940/h);this.draw(w*r,h*r)}

@@ -6,7 +6,6 @@ import { maps, modes, sites, layouts, dist } from './maps.ts'
 import { Match, standard, neutral, predict, type Input, type Snapshot } from './match.ts'
 import { weapons, slot, model, bindings, keyName, preferences, type Action } from './rules.ts'
 import { sound, ready } from './sound.ts'
-import { crest } from './crest.ts'
 import { text, markup } from './dom.ts'
 import { box } from './yard.ts'
 
@@ -42,7 +41,7 @@ const localHistory = (): { map: number; mode: number; won: boolean; k: number; d
 const list = (names: string[], i: number, act: string) =>
   names.map((s, j) => button(act + j, s, i === j ? 'on' : '')).join('')
 const row = (a: string, b: string) => '<div class="row">' + a + '<span>' + b + '</span></div>'
-const cards = (money = 99999) =>
+const cards = (money = 99999, held = -1) =>
   Array.from(new Set(weapons.filter((_, i) => i !== 3).map((w) => w.kind)))
     .map(
       (kind) =>
@@ -56,16 +55,16 @@ const cards = (money = 99999) =>
                   'gun' + i,
                   '<strong>' +
                     w.name +
-                    '</strong><small>₡ ' +
+                    '</strong><b>$' +
                     w.price +
-                    '　' +
-                    w.mag +
-                    '발</small><meter max="140" value="' +
+                    '</b><small>피해 ' +
                     w.damage[1] * w.pellets +
-                    '"></meter><meter max="1200" value="' +
+                    ', 연사 ' +
                     w.rpm +
-                    '"></meter>',
-                  w.price > money ? 'dim' : '',
+                    ', ' +
+                    w.mag +
+                    '발</small>',
+                  i === held ? 'held' : w.price > money ? 'dim' : '',
                 )
               : '',
           )
@@ -73,7 +72,17 @@ const cards = (money = 99999) =>
         '</div>',
     )
     .join('')
+// Where the party waits in the lobby: x, z, turn, gun. The first place is the player's.
+const stand = [
+  [-0.55, 0.5, -0.3, 0],
+  [-1.9, -0.35, 0.35, 18],
+  [0.85, -0.3, -0.45, 14],
+  [2.15, 0.1, -0.5, 2],
+]
+const quay = 37
 type Profile = {
+  // False on a login-only server: matches then run on this PC.
+  matches?: boolean
   uid: number
   name: string
   count: number
@@ -160,7 +169,11 @@ export class Hub {
   feed: string[] = []
   drag = false
   position = { x: 0, z: 0 }
+  // Mouse position over the window, -1 to 1, and the eased value the lobby uses.
+  pointer = { x: 0, y: 0 }
+  look = { x: 0, y: 0 }
   drops: T.Group[] = []
+  crew: ReturnType<typeof operator>[] = []
   bomb = new T.Group()
   constructor(
     public camera: T.PerspectiveCamera,
@@ -179,12 +192,12 @@ export class Hub {
     $('hub').innerHTML =
       '<nav>' +
       document.querySelector('.logo')!.outerHTML +
-      '<div>' +
+      '<div class="menu">' +
       list(tabs, 0, 'tab') +
-      '</div><div>' +
+      '</div><div class="tools">' +
       button('account', '게스트', 'avatar') +
-      button('settings', '<svg><use href="#cog"/></svg>') +
-      '</div></nav><div id="selectMode"></div><div id="lineup"></div><div id="launch"></div><div id="dock"></div>'
+      button('settings', '설정') +
+      '</div></nav><div id="lineup"></div><div id="deck"><div id="launch"></div><div id="dock"></div></div>'
     for (const id of ['panel', 'hub'])
       $(id).onclick = (e) => {
         const b = (e.target as HTMLElement).closest<HTMLButtonElement>('[data-act]')
@@ -217,6 +230,8 @@ export class Hub {
       this.key('Mouse' + e.button, false)
     })
     window.addEventListener('mousemove', (e) => {
+      this.pointer.x = (e.clientX / innerWidth) * 2 - 1
+      this.pointer.y = (e.clientY / innerHeight) * 2 - 1
       if (!this.inGame || this.page || (!document.pointerLockElement && !this.drag)) return
       const f = (this.prefs.sensitivity * 0.000019 * this.camera.fov) / this.prefs.fov
       this.yaw -= e.movementX * f
@@ -363,50 +378,58 @@ export class Hub {
     this.redraw()
   }
   redraw() {
-    const { map, mode, bots } = this.config,
+    const { map, mode } = this.config,
       p = this.profile
-    document.querySelector('.avatar')!.textContent = '◈　' + p.name
-    $('selectMode').innerHTML = list(modes, mode, 'mode') + button('custom', '사용자 설정')
-    const order = [1, 0, 2, 3]
-    $('lineup').innerHTML = order
-      .map((idx, j) => {
-        const name = p.party[idx],
-          auto = !name && idx <= Math.min(bots + p.party.length - 1, 2),
-          empty = !name && !auto
+    document.querySelector('.avatar')!.textContent = p.name
+    $('lineup').innerHTML = stand
+      .map((_, i) => {
+        const name = p.party[i],
+          bot = !name && this.filled(i)
         return button(
           'party',
-          empty
-            ? '<b>＋</b><span>친구 초대</span>'
-            : '<div class="cloth">' +
-                crest(j) +
-                '<small>' +
-                (name ? '준비 완료' : '자동 충원') +
-                '</small><strong>' +
-                esc(name || 'BOT  0' + idx) +
-                '</strong><em>' +
-                (!idx ? 'SQUAD  /  01' : auto ? 'TRAINING  AI' : 'SQUAD  /  0' + (idx + 1)) +
-                '</em><i>◆</i></div>',
-          empty ? 'vacant' : 'banner ' + (!idx ? 'leader' : ''),
+          bot || name
+            ? esc(name || '봇 ' + i) + '<small>' + (!i ? '나' : bot ? '빈자리를 채움' : '파티원') + '</small>'
+            : '친구 초대',
+          !i ? 'me' : bot || name ? '' : 'open',
         )
       })
       .join('')
     $('launch').innerHTML =
-      '<div id="maplist">' +
+      '<div class="pick"><span>맵</span>' +
       list(maps, map, 'map') +
-      '</div><div>' +
-      button('room', '방 목록') +
-      button('quick', '<span>매치 시작</span>', 'launch') +
-      button('custom', '방 만들기') +
+      '</div><div class="pick"><span>방식</span>' +
+      list(modes, mode, 'mode') +
+      '</div><div class="go">' +
+      button('room', '방 목록', 'secondary') +
+      button('custom', '방 만들기', 'secondary') +
+      button('quick', '매치 시작', 'launch') +
       '</div>'
     $('dock').innerHTML =
-      '<div>' +
-      button('chat', '◫　로비 채팅') +
-      '<small>' +
-      (this.connected ? '●　접속 ' + p.count + '명' : '●　오프라인 · 봇전') +
-      '</small></div><div>' +
-      button('party', '친구 · 파티　' + p.party.length + '/4') +
-      button('controls', '조작법') +
-      '</div>'
+      button('chat', '로비 채팅') +
+      '<span>' +
+      (this.connected ? '접속 ' + p.count + '명' : '오프라인, 봇전만 가능') +
+      '</span>' +
+      button('party', '친구와 파티 ' + p.party.length + '/4') +
+      button('controls', '조작법')
+    this.muster()
+  }
+  // Bots only take a side in team modes.
+  filled(i: number) {
+    return this.config.mode !== 2 && i <= Math.min(this.config.bots + this.profile.party.length - 1, 2)
+  }
+  // The party, standing where the match will be played.
+  muster() {
+    const scene = this.area(this.config.map)
+    stand.forEach(([x, z, turn, gun], i) => {
+      const on = !!this.profile.party[i] || this.filled(i)
+      if (!on && !this.crew[i]) return
+      const a = (this.crew[i] ??= operator(0))
+      a.root.visible = on
+      a.root.position.set(x, 0, quay + z)
+      a.root.rotation.y = Math.PI + turn
+      a.pose(0, false, false, gun, 0, 1, true)
+      if (a.root.parent !== scene) scene.add(a.root)
+    })
   }
   panel(id: string, title: string, html: string) {
     if (id !== 'arsenal') rest()
@@ -449,7 +472,7 @@ export class Hub {
       this.panel(
         'pause',
         this.local ? '일시정지' : '경기 진행 중',
-        this.board() + button('close', '계속하기', 'start') + button('settings', '설정 · 키 변경', 'secondary') + button('exit', '로비로', 'secondary'),
+        this.board() + button('close', '계속하기', 'start') + button('settings', '설정과 키 변경', 'secondary') + button('exit', '로비로', 'secondary'),
       )
   }
   chatLog() {
@@ -523,6 +546,7 @@ export class Hub {
                   ),
                 )
                 .join('') +
+                (offline.length ? '' : '<p>아직 기록이 없습니다. 매치를 한 번 끝내면 여기에 남습니다.</p>') +
                 '<p>회원으로 로그인하면 경기 기록이 서버에 저장됩니다.</p>' +
                 button('account', '계정', 'secondary')
             : row('승률', Math.round((100 * s.wins) / Math.max(s.games, 1)) + '%') +
@@ -546,8 +570,8 @@ export class Hub {
           'ranks',
           '순위표',
           p.ranks
-            .map((s, i) => row(i + 1 + '　' + esc(s.name), s.wins + '승　' + s.rating + '점'))
-            .join('') || '아직 등록된 순위가 없습니다.',
+            .map((s, i) => row(i + 1 + '위 ' + esc(s.name), s.wins + '승, ' + s.rating + '점'))
+            .join('') || '<p>순위에 오른 사람이 아직 없습니다. 로그인하고 온라인 경기를 하면 점수가 올라갑니다.</p>',
         )
         break
       case 'settings':
@@ -578,10 +602,10 @@ export class Hub {
           '">'
         this.panel(
           'custom',
-          '사용자 설정 매치',
+          '방 만들기',
           row('맵', picker('map', maps)) +
             row('게임 모드', picker('mode', modes)) +
-            row('승리 라운드 / 목표 킬', count('target', 50)) +
+            row('승리 라운드 또는 목표 처치', count('target', 50)) +
             row('봇 수', count('bots', 7)) +
             row('봇 난이도', picker('difficulty', ['쉬움', '보통', '어려움'])) +
             row('시작 자금', count('money', 9000)) +
@@ -625,7 +649,7 @@ export class Hub {
                 input('password', '비밀번호 8자 이상', 'password') +
                 button('login', '로그인', 'start') +
                 button('register', '회원가입', 'secondary')
-              : '<p>현재 파일 실행 모드입니다. Windows 앱이나 서버로 접속하면 계정과 전적을 사용할 수 있습니다.</p>',
+              : '<p>지금은 파일로 바로 연 상태라 계정을 쓸 수 없습니다. Windows 앱이나 게임 서버로 접속하면 로그인할 수 있습니다.</p>',
         )
         break
       case 'register':
@@ -662,7 +686,7 @@ export class Hub {
           p.rooms
             .map((r) =>
               row(
-                maps[r.map] + ' · ' + modes[r.mode] + '　' + r.count + '/8',
+                maps[r.map] + ', ' + modes[r.mode] + ' (' + r.count + '/8)',
                 button('join' + r.code, r.code + ' 참가'),
               ),
             )
@@ -681,8 +705,8 @@ export class Hub {
       case 'party':
         this.panel(
           'party',
-          '친구 · 파티',
-          row(esc(p.party.join(' · ')), p.party.length > 1 ? button('unparty', '나가기') : '1 / 4') +
+          '친구와 파티',
+          row(esc(p.party.join(', ')), p.party.length > 1 ? button('unparty', '나가기') : '1 / 4') +
             (p.uid
               ? p.friends
                   .map((f, i) =>
@@ -727,6 +751,7 @@ export class Hub {
     }
   }
   toRange(i?: number) {
+    this.camera.clearViewOffset()
     this.visible = false
     this.close()
     show('hub', false)
@@ -741,7 +766,7 @@ export class Hub {
         mode: this.config.mode,
         target: this.config.mode ? 30 : 8,
       }
-    if (this.connected) {
+    if (this.connected && this.profile.matches !== false) {
       this.send({
         type: quick ? 'quick' : 'create',
         ...this.config,
@@ -757,6 +782,7 @@ export class Hub {
   launch() {
     this.inGame = true
     this.visible = true
+    this.crew.forEach((a) => a.root.removeFromParent())
     this.lastPhase = ''
     this.threat.until = this.sinceInput = 0
     this.kick = this.seq = this.tick = this.aim = this.bob = 0
@@ -808,14 +834,14 @@ export class Hub {
       }
       this.panel(
         'shop',
-        '총기 상점　<span id="funds"></span>',
+        '총기 상점<span id="funds"></span>',
         '<div class="inline">' +
-          button('light', '경갑 +25　400') +
-          button('heavy', '중갑 +50　1000') +
+          button('light', '방탄 25 추가 $400') +
+          button('heavy', '방탄 50 추가 $1000') +
           (this.state.phase === 'buy' ? button('undo', '마지막 구매 환불') : '') +
           '</div><div class="catalog">' +
-          cards(this.my.money) +
-          '</div><p>위 막대는 몸통 피해량, 아래 막대는 연사력입니다.</p>',
+          cards(this.my.money, this.my.gun) +
+          '</div><p>피해는 몸통 기준, 연사는 분당 발사 수입니다. 흐린 총은 자금이 부족합니다.</p>',
       )
     }
   }
@@ -891,9 +917,9 @@ export class Hub {
         this.threat = { x: q.x, z: q.z, until: performance.now() + 1100 }
       if (ev.kind === 'kill') {
         const dead = s.players.find((v) => v.id === ev.value)
-        this.feed.unshift(esc(q.name) + '　<em>' + weapons[ev.extra].name + '</em>　' + esc(dead?.name))
+        this.feed.unshift(esc(q.name) + '<em>' + weapons[ev.extra].name + '</em>' + esc(dead?.name))
         this.feed.length = Math.min(4, this.feed.length)
-        if (self) this.hit = '✓ 처치'
+        if (self) this.hit = '처치'
       }
     }
     if (s.phase === 'over' && this.page !== 'over') {
@@ -914,23 +940,25 @@ export class Hub {
     const s = this.state!
     return (
       '<div class="score">' +
+      '<span>' +
       maps[s.config.map] +
-      '　' +
+      ', ' +
       modes[s.config.mode] +
-      '　' +
+      '</span>' +
       (s.config.mode === 2
         ? ''
-        : '우리 ' + s.score[this.my!.team] + ' : ' + s.score[1 - this.my!.team] + ' 상대') +
-      '</div><table><thead><tr><th>대원</th><th>K / D / A</th><th>자금</th><th>무기</th><th>핑</th></tr></thead><tbody>' +
+        : '<b>우리 ' + s.score[this.my!.team] + ' : ' + s.score[1 - this.my!.team] + ' 상대</b>') +
+      '</div><table><thead><tr><th>대원</th><th>처치 / 사망 / 도움</th><th>자금</th><th>무기</th><th>핑</th></tr></thead><tbody>' +
       s.players
         .slice()
         .sort((a, b) => (s.config.mode === 2 ? b.k - a.k : a.team - b.team))
         .map(
           (p) =>
-            '<tr class="team' +
-            p.team +
+            '<tr class="' +
+            (p.id === this.my!.id ? 'me ' : '') +
+            (s.config.mode === 2 ? (p.id === this.my!.id ? '' : 'foe ') : p.team !== this.my!.team ? 'foe ' : '') +
+            (p.hp ? '' : 'dead') +
             '"><td>' +
-            (p.hp ? '● ' : '× ') +
             esc(p.name) +
             '</td><td>' +
             [p.k, p.d, p.a].join(' / ') +
@@ -954,17 +982,17 @@ export class Hub {
     ctx.save()
     ctx.translate(130, 130)
     ctx.scale(2.26, 2.26)
-    ctx.fillStyle = '#466277'
+    ctx.fillStyle = '#93a391'
     ctx.fillRect(-32, -47, 64, 94)
-    ctx.fillStyle = '#142235'
+    ctx.fillStyle = '#2b3630'
     for (const w of layouts[s.config.map]) ctx.fillRect(w.x - w.w / 2, w.z - w.d / 2, w.w, w.d)
-    ctx.font = 'bold 10px Arial'
-    ctx.fillStyle = '#ffce6b'
+    ctx.font = '12px DoHyeon'
+    ctx.fillStyle = '#fff'
     if (!s.config.mode) sites.forEach((a, i) => ctx.fillText('AB'[i], a.x - 3, a.z + 3))
     if (s.config.mode !== 2)
       for (const q of s.players)
         if (q.team === p.team && q.hp && q !== p) {
-          ctx.fillStyle = '#88e6ff'
+          ctx.fillStyle = '#1f5c99'
           ctx.beginPath()
           ctx.arc(q.x, q.z, 2.2, 0, 7)
           ctx.fill()
@@ -975,7 +1003,7 @@ export class Hub {
     ctx.moveTo(0, -5)
     ctx.lineTo(3, 3)
     ctx.lineTo(-3, 3)
-    ctx.fillStyle = '#ddff66'
+    ctx.fillStyle = '#f4b400'
     ctx.fill()
     ctx.restore()
   }
@@ -988,36 +1016,38 @@ export class Hub {
     const key = (k: Action) => keyName(this.prefs.keys[k])
     const bomb = s.site >= 0,
       dm = !!s.config.mode
-    const title = dm ? modes[s.config.mode] : (atk ? '공격' : '수비') + '　R' + s.round
-    text($('mode'), maps[s.config.map] + ' · ' + title)
-    text($('hint'), '방 ' + this.code + '　' + key('stats') + ' 기록')
+    const title = dm ? modes[s.config.mode] : s.round + '라운드 ' + (atk ? '공격' : '수비')
+    text($('mode'), maps[s.config.map] + '\n' + title)
+    text($('hint'), (this.local ? '' : '방 ' + this.code + ', ') + key('stats') + ' 점수판')
     const ffa = s.config.mode === 2
+    const left = Math.max(0, Math.ceil(s.time))
     markup(
       $('stats'),
-      '<b>' +
-      (ffa ? p.k : s.score[p.team]) +
-      '</b> ' +
-      (phase === 'buy' ? '구매' : bomb ? '설치됨 ' + 'AB'[s.site] : '') +
-      '　' +
-      Math.max(0, Math.ceil(s.time)) +
-      '초 <b>' +
-      (ffa ? s.config.target : s.score[1 - p.team]) +
-      '</b>',
+      '<b class="us">' +
+        (ffa ? p.k : s.score[p.team]) +
+        '</b><span>' +
+        (phase === 'buy' ? '구매 ' : bomb ? 'AB'[s.site] + ' 폭탄 ' : '') +
+        Math.floor(left / 60) +
+        ':' +
+        String(left % 60).padStart(2, '0') +
+        '</span><b class="' + (ffa ? 'goal' : 'them') + '">' +
+        (ffa ? s.config.target : s.score[1 - p.team]) +
+        '</b>',
     )
-    text($('stance'), 'HP ' + p.hp + '　⬡ ' + p.ap)
-    text($('speed'), '₡ ' + p.money)
+    markup($('stance'), '체력<b' + (p.hp < 30 ? ' class="low"' : '') + '>' + p.hp + '</b>방탄<b>' + p.ap + '</b>')
+    text($('speed'), '자금 $' + p.money)
     text($('weapon'), w.name)
     markup($('ammo'), p.gun === 3 ? '—' : p.ammo + ' <span>/ ∞</span>')
     if (this.page === 'shop')
-      text($('funds'), '₡ ' + p.money + '   ·   ' + w.name + '   ·   ' + p.ap + ' AP')
+      text($('funds'), '자금 $' + p.money + ', ' + w.name + ', 방탄 ' + p.ap)
     markup($('battle'), this.feed.map((t) => '<div>' + t + '</div>').join(''))
     const inSite = sites.findIndex((site) => dist(p, site) < 5)
     const use = p.action
       ? (atk ? '설치 ' : '해체 ') + p.action.toFixed(1) + ' / ' + (atk ? 4 : 7) + '초'
       : !dm && atk && !bomb && inSite !== -1
-        ? key('plant') + ' 유지 · 설치'
+        ? key('plant') + ' 길게 눌러 설치'
         : bomb && !atk && dist(p, sites[s.site]) < 3
-          ? key('use') + ' 유지 · 해체'
+          ? key('use') + ' 길게 눌러 해체'
           : s.drops.some((d) => dist(d, p) < 2)
             ? key('use') + ' 줍기'
             : ''
@@ -1029,7 +1059,7 @@ export class Hub {
             ? '부활 ' + Math.ceil(p.respawn) + '초'
             : '다음 라운드 대기'
           : phase === 'buy'
-            ? key('swap') + '  총기 상점　·　' + (atk ? 'A 또는 B에 폭탄 설치' : 'A와 B를 방어하세요')
+            ? key('swap') + ' 총기 상점, ' + (atk ? 'A 또는 B에 폭탄 설치' : 'A와 B를 방어하세요')
             : p.reload > 0
               ? '재장전 ' + p.reload.toFixed(1)
               : use ||
@@ -1060,17 +1090,34 @@ export class Hub {
     const snow = scene.getObjectByName('snow')
     if (snow) snow.position.y = 9 - ((now * 0.0018) % 8)
     if (!this.inGame || !this.my || !this.state) {
-      const eye = [
-        [12, 8, 39],
-        [0.7, 4, 33],
-        [-9, 10, 41],
-      ][id]
-      camera.position.set(eye[0] + Math.sin(now * 0.00013) * 2, eye[1], eye[2])
-      camera.lookAt(0, 3, 0)
-      camera.fov = 63
-      camera.updateProjectionMatrix()
+      const still = matchMedia('(prefers-reduced-motion: reduce)').matches,
+        look = this.look
+      look.x = T.MathUtils.damp(look.x, still ? 0 : this.pointer.x, 5, dt)
+      look.y = T.MathUtils.damp(look.y, still ? 0 : this.pointer.y, 5, dt)
+      camera.position.set(look.x * 0.7, 1.62 - look.y * 0.25, quay + 6.7)
+      camera.lookAt(0, 0.74, quay)
+      // Keep all four in frame on narrow windows.
+      camera.fov = Math.max(34, 60 / Math.max(0.6, camera.aspect))
+      camera.clearViewOffset()
+      camera.updateMatrixWorld()
+      const at = new T.Vector3(stand[0][0], -0.06, quay + stand[0][1]).project(camera)
+      // Slide the picture up when the bottom bar would cover the nearest name plate.
+      const covered = (1 - at.y) * 0.5 * innerHeight + 66 - $('deck').offsetTop
+      if (covered > 0) camera.setViewOffset(innerWidth, innerHeight, 0, covered, innerWidth, innerHeight)
+      stand.forEach(([x, z, , gun], i) => {
+        const a = this.crew[i]
+        if (a?.root.visible) {
+          a.pose(now * 0.001 + i * 1.9, false, false, gun, 0, dt, true)
+          a.root.rotation.y = Math.PI + stand[i][2] + look.x * 0.4
+        }
+        const plate = $('lineup').children[i] as HTMLElement
+        at.set(x, -0.06, quay + z).project(camera)
+        plate.style.left = (at.x + 1) * 50 + '%'
+        plate.style.top = (1 - at.y) * 50 + '%'
+      })
       return scene
     }
+    if (camera.view?.enabled) camera.clearViewOffset()
     let s = this.state,
       p = this.my
     const has = (k: Action) => this.held.has(k)

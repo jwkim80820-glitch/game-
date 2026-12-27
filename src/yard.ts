@@ -105,15 +105,25 @@ export function print(
   col = '#ffffff',
 ) {
   const c = document.createElement('canvas')
-  c.width = 512
   c.height = 180
+  c.width = Math.min(1024, Math.round((180 * w) / h))
   const ctx = c.getContext('2d')!
-  ctx.fillStyle = col
-  ctx.font = '1000 154px Arial'
-  ctx.textAlign = 'center'
-  ctx.scale(496 / ctx.measureText(txt).width, 1)
-  ctx.fillText(txt, ctx.measureText(txt).width / 2 + ctx.measureText(txt).width * 0.016, 146)
   const map = new T.CanvasTexture(c)
+  // Letters keep their own proportions; the sign is only as full as the words are long.
+  const paint = () => {
+    ctx.clearRect(0, 0, c.width, c.height)
+    ctx.fillStyle = col
+    ctx.textAlign = 'center'
+    ctx.textBaseline = 'middle'
+    ctx.font = "150px DoHyeon, 'Malgun Gothic', sans-serif"
+    const size = Math.min(150, (150 * c.width * 0.94) / ctx.measureText(txt).width)
+    ctx.font = size + "px DoHyeon, 'Malgun Gothic', sans-serif"
+    ctx.fillText(txt, c.width / 2, c.height / 2 + size * 0.06)
+    map.needsUpdate = true
+  }
+  paint()
+  // Signs painted before the lettering font is ready are painted again.
+  if (!document.fonts.check('20px DoHyeon', txt)) document.fonts.load('20px DoHyeon', txt).then(paint, () => {})
   map.colorSpace = T.SRGBColorSpace
   map.anisotropy = 4
   const mesh = new T.Mesh(
@@ -147,8 +157,7 @@ export function container(p: Parent, x: number, y: number, z: number, color: num
     for (const t of [-1, 1]) box(g, color, 0.14, 2.6, 0.14, 2.97 * t, 1.3, 1.2 * s)
   }
   box(g, milk, 0.42, 0.29, 0.02, 2.42, 1.94, 1.28)
-  for (let i = 0; i < 4; i++)
-    box(g, milk, 0.38, 0.45, 0.02, -2.3 + i * 0.45, 1.84, 1.28).rotation.z = -0.38
+  box(g, milk, 1.5, 0.3, 0.02, -1.8, 1.94, 1.28)
 }
 export function crane(p: Parent, x: number, z: number, angle: number) {
   const g = new T.Group()
@@ -230,14 +239,14 @@ export function yard(scene: T.Scene) {
   for (let j = 0; j < 3; j++) box(g, steel, 33, 0.05, 0.05, 0, 9.3 + j * 0.44, -32.9)
   box(g, 0x425663, 32, 2.2, 0.15, 0, 4, -32.87)
   box(g, orange, 32, 0.18, 0.15, 0, 5.2, -32.83)
-  print(scene, 'B R E A K L I N E', 9, 1.14, 0, 4, -32.73)
-  print(scene, 'SECTOR   7', 4.2, 1.16, -11.9, 6.33, -3.96, 0, '#edf3f1')
-  print(scene, 'BL  /  07', 3.8, 0.95, -12, 10.88, -7.3, 0, '#25333a')
+  print(scene, '5번 야적장', 2.4, 0.6, 0, 3.25, -32.73)
+  print(scene, '7번 창고', 4.2, 1.16, -11.9, 6.33, -3.96, 0, '#edf3f1')
+  print(scene, '화물 7', 3.8, 0.95, -12, 10.88, -7.3, 0, '#25333a')
   crane(g, 13, -43, 2.82)
   crane(g, -35, -14, -0.85)
   landscape(scene)
   facility(scene, g)
-  print(scene, 'RANGE   /   01', 4.5, 1.05, 0, 4.77, -26.87, 0, '#263e50')
+  print(scene, '사격장', 4.5, 1.05, 0, 4.77, -26.87, 0, '#263e50')
   for (const s of [-1]) {
     box(g, 0x859398, 1, 4, 52, 15 * s, 2, -8)
     box(g, 0x294557, 1.02, 1.5, 52, 15 * s, 0.75, -8)
@@ -253,7 +262,7 @@ export function yard(scene: T.Scene) {
       box(g, steel, 0.24, 1.7, 0.09, 14.56 * s, 8.1, z - 6.5 + i * 2.6)
     }
     box(g, steel, 6.3, 6, 0.24, 19 * s, 5, z + 8.02)
-    print(scene, s === 1 ? '01' : '02', 4.7, 4.4, 19 * s, 5, z + 8.17)
+    print(scene, s === 1 ? '1' : '2', 4.7, 4.4, 19 * s, 5, z + 8.17)
     for (let i = 0; i < 4; i++) {
       box(g, steel, 0.17, 8, 0.17, 13.65 * s, 4, 9 - i * 12)
       box(g, dark, 1.75, 0.66, 0.26, 13.65 * s, 8, 9 - i * 12)
@@ -285,9 +294,9 @@ export function yard(scene: T.Scene) {
     box(g, yellow, 20, 0.014, 0.115, 0, 0.012, z)
     for (let j = -9; j <= 9; j++) box(g, yellow, 0.075, 0.012, 0.25, j, 0.012, z - 0.2)
     for (const s of [1]) {
-      print(scene, 10 - z + ' M', 1.9, 0.84, s * 7.4, 0.026, z + 0.74).rotation.x = -Math.PI / 2
+      print(scene, 10 - z + 'm', 1.9, 0.84, s * 7.4, 0.026, z + 0.74).rotation.x = -Math.PI / 2
       box(g, dark, 1.65, 1.12, 0.24, 9.35 * s, 0.68, z)
-      print(scene, 10 - z + ' M', 1.36, 0.67, 9.35 * s, 0.7, z + 0.13)
+      print(scene, 10 - z + 'm', 1.36, 0.67, 9.35 * s, 0.7, z + 0.13)
     }
   }
   container(g, -11, 0, 6, 0x176191, Math.PI / 2)

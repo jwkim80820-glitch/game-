@@ -24,7 +24,7 @@ app.whenReady().then(() => {
       height: 900,
       minWidth: 960,
       minHeight: 600,
-      backgroundColor: '#071728',
+      backgroundColor: '#1b231f',
       show: !process.env.BL_TEST,
       webPreferences: { sandbox: true, contextIsolation: true, nodeIntegration: false },
     })
@@ -40,7 +40,7 @@ app.whenReady().then(() => {
     if (process.env.BL_TEST) {
       win.webContents.once('did-finish-load', async () => {
         const ready = await win.webContents.executeJavaScript(
-          "!!document.querySelector('.banner') && !document.getElementById('error').textContent",
+          "!!document.querySelector('.launch') && !document.getElementById('error').textContent",
         )
         console.log('Lobby ready', ready)
         app.exit(ready ? 0 : 1)

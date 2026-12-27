@@ -100,7 +100,7 @@ export class Match {
   constructor(config: Config, fill = true) {
     this.config = config
     if (fill) {
-      this.join('PLAYER')
+      this.join('나')
       for (let i = 0; i < config.bots; i++)
         this.join(['코멧', '제트기류', '바람', '모래', '노을', '가람', '별빛'][i], true)
       this.begin()

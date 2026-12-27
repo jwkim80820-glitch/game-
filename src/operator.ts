@@ -164,7 +164,7 @@ export function operator(team:number){
  obj.position.copy(from);obj.scale.y=vec.length()/len;obj.quaternion.setFromUnitVectors(up,vec.normalize())
  }
  let held=-1,crouch=0,stride=0,kick=0
- function pose(time:number,moving:boolean,low:boolean,id:number,reload:number,dt:number){
+ function pose(time:number,moving:boolean,low:boolean,id:number,reload:number,dt:number,ease=false){
  if(id!==held){held=id;gun.clear().add(replica(id))}
  const t=1-Math.exp(-dt*18)
  crouch+=t*(+low-crouch);stride+=t*(+moving-stride);kick*=Math.exp(-dt*19)
@@ -176,6 +176,8 @@ export function operator(team:number){
  const pistol=model(id)===1
  gun.position.set(pistol?.02:.101,.519+.012*Math.sin(time*4)-.134*loading,(pistol?-.58:-.294)+kick*.048)
  gun.rotation.set(-.038-.52*loading+kick*.12,.035,-.32*loading)
+ // Off duty: the muzzle hangs down across the body instead of pointing at the viewer.
+ if(ease){gun.position.set(.075,.33+.006*Math.sin(time*1.7),-.27);gun.rotation.set(-.62,.62,.12);head.rotation.z=0}
  for(const {s,thigh,shin,shoe,arm,wrist} of limbs){
  const step=Math.sin(time*12)*s*stride,lift=Math.max(0,Math.cos(time*12)*s)*stride*.135
  const ankle=pos(s*(.174+crouch*.043),.094+lift,s*(.083+.245*crouch)+step*.28)

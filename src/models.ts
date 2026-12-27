@@ -104,8 +104,7 @@ export function target(scene: T.Scene, index: number) {
     ).rotation.x = Math.PI / 2
   box(body, black, 0.115, 0.024, 0.01, 0, 1.64, 0.089)
   box(body, black, 0.024, 0.115, 0.01, 0, 1.64, 0.089)
-  for (let j = 0; j < 3; j++)
-    box(body, 0xf45830, 0.07, 0.09, 0.015, -0.109 + j * 0.11, 0.41, 0.09).rotation.z = -0.31
+  box(body, 0xf45830, 0.3, 0.07, 0.015, 0, 0.41, 0.09)
   const solid = (group: T.Group) =>
     group.children.filter(
       (o): o is T.Mesh<T.BufferGeometry, T.MeshStandardMaterial> =>

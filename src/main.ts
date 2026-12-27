@@ -139,25 +139,22 @@ function minimap() {
   ctx.rotate(yaw)
   ctx.scale(6.3, 6.3)
   ctx.translate(-player.x, -player.z)
-  ctx.fillStyle = '#65859777'
+  ctx.fillStyle = '#93a391'
   ctx.fillRect(-10, -31, 20, 46)
-  ctx.strokeStyle = '#bcd8db'
-  ctx.lineWidth = 0.2
-  ctx.strokeRect(-10, -31, 20, 46)
-  ctx.fillStyle = '#18232c'
+  ctx.fillStyle = '#2b3630'
   ctx.fillRect(-10, -23, 4, 26)
   ctx.fillRect(-5.7, 3.5, 2.4, 1)
   ctx.fillRect(-10, -31, 7.6, 4.2)
   ctx.fillRect(2.4, -31, 7.6, 4.2)
   for (const t of targets)
     if (t.hp > 0 && t.root.visible) {
-      ctx.fillStyle = '#ff7648'
+      ctx.fillStyle = '#a93f22'
       ctx.beginPath()
       ctx.arc(t.root.position.x, t.z, 0.58, 0, 7)
       ctx.fill()
     }
   ctx.restore()
-  ctx.fillStyle = '#d1ff46'
+  ctx.fillStyle = '#f4b400'
   ctx.beginPath()
   ctx.moveTo(130, 117)
   ctx.lineTo(140, 140)
@@ -166,6 +163,7 @@ function minimap() {
   ctx.fill()
 }
 let phase: 'lobby' | 'play' | 'pause' | 'result' = 'lobby'
+let menuReady = false
 let mode = 0,
   selected = 0,
   secondary = 1,
@@ -216,14 +214,25 @@ function showModes() {
       '거리별 피해와 반동을 자유롭게 연습하세요.',
       '좌우로 움직이는 표적을 따라 조준하세요.',
       settings.best
-        ? '최고 기록  ' + timeText(settings.best)
+        ? '최고 기록 ' + timeText(settings.best)
         : '표적 30개를 최대한 빠르게 쓰러뜨리세요.',
     ][mode],
   )
   const w = weapons[selected]
   el('weaponName').innerHTML = w.name + '<span>' + w.kind + '</span>'
-  el('silhouette').innerHTML = '<use href="#' + weapons[model(selected)].sound + '"/>'
-  el('dots').textContent = String(selected < 3 ? selected + 1 : selected).padStart(2, '0') + '  /  24'
+  preview()
+}
+// The range menu shows the chosen gun in the player's hands.
+function preview() {
+  if (!menuReady || hub.visible) return
+  guns.forEach((g) => rig.remove(g))
+  rig.add(getGun(selected))
+  const kind = model(selected)
+  rig.position.set(0.1, kind === 1 ? -0.08 : -0.13, kind === 1 ? -0.4 : -0.5)
+  rig.rotation.set(0.05, 0.42, -0.05)
+  rig.visible = true
+  flare.visible = false
+  flash.intensity = 0
 }
 document.querySelectorAll<HTMLButtonElement>('#modes button').forEach(
   (b, i) =>
@@ -245,7 +254,7 @@ el('next').onclick = () => {
 showModes()
 function controls() {
   open(
-    '조작법 · 키 변경',
+    '조작법과 키 변경',
     '<p>버튼을 누른 다음 원하는 키나 마우스 버튼을 입력하세요. Esc는 취소 또는 일시정지입니다.</p>' +
       actions
         .map((k) => row(bindings[k][0], '<button data-key="' + k + '">' + label(k) + '</button>'))
@@ -299,7 +308,7 @@ function options() {
       slider('volume', '효과음', 0, 100) +
       select('quality', '화질', ['낮음', '보통', '높음']) +
       select('cross', '조준점', ['십자', '점', '숨김']) +
-      '<button id="bind" class="secondary">조작법 · 키 변경</button>',
+      '<button id="bind" class="secondary">조작법과 키 변경</button>',
   )
   for (const k of ['sensitivity', 'fov', 'volume'] as const) {
     const node = el(k) as HTMLInputElement
@@ -322,11 +331,11 @@ el('options').onclick = options
 el('controls').onclick = controls
 el('credits').onclick = () =>
   open(
-    '게임 관련인물',
-    '<p>BREAKLINE · 항구 사격장<br>3D 렌더링 · Three.js (MIT)</p><p>외부 효과음 · CC0 1.0</p>' +
+    '만든 사람들',
+    '<p>3D 렌더링은 Three.js(MIT)로 만들었습니다. 글꼴은 우아한형제들의 도현체와 한양정보통신의 Gothic A1(SIL OFL 1.1)입니다. 아래 효과음은 모두 CC0 1.0입니다.</p>' +
       '<p><a target="_blank" rel="noopener" href="https://opengameart.org/content/the-free-firearm-sound-library">The Free Firearm Sound Library</a><br>Ben Jaszczak, Brian Nelson, Kevin Heras, Matthew Nanney</p>' +
-      '<p><a target="_blank" rel="noopener" href="https://opengameart.org/content/gun-reload-sounds">Gun reload sounds</a> · SpringySpringo</p>' +
-      '<p><a target="_blank" rel="noopener" href="https://opengameart.org/content/fantozzis-footsteps-grasssand-stone">Footsteps</a> · Fantozzi / qubodup</p>',
+      '<p><a target="_blank" rel="noopener" href="https://opengameart.org/content/gun-reload-sounds">Gun reload sounds</a><br>SpringySpringo</p>' +
+      '<p><a target="_blank" rel="noopener" href="https://opengameart.org/content/fantozzis-footsteps-grasssand-stone">Footsteps</a><br>Fantozzi, qubodup</p>',
   )
 function clear() {
   held.clear()
@@ -359,7 +368,7 @@ function pauseMenu() {
   open(
     '일시정지',
     report() +
-      '<button id="resume" class="start">계속하기</button><button class="secondary" id="set">설정 · 키 변경</button><button class="secondary" id="leave">훈련 종료</button>',
+      '<button id="resume" class="start">계속하기</button><button class="secondary" id="set">설정과 키 변경</button><button class="secondary" id="leave">훈련 종료</button>',
   )
   show('close', false)
   el('resume').onclick = resume
@@ -401,7 +410,7 @@ function resume() {
   show('lobby', false)
   show('hud', true)
   write('mode', modes[mode])
-  write('hint', label('swap') + ' 주무기 교체   ·   Esc 메뉴')
+  write('hint', label('swap') + ' 주무기 교체, Esc 메뉴')
   grab()
 }
 function grab() {
@@ -451,7 +460,7 @@ function equip(n: number) {
   flare.position.set(0, 0, -getGun(n).userData.muzzle)
   flash.position.copy(flare.position)
   sound(n === 3 ? 'empty' : 'draw', 0.48, n === 1 ? 1.23 : 0.95)
-  write('weapon', weapons[id].name + '    ·    ' + weapons[id].kind)
+  write('weapon', weapons[id].name)
 }
 function resetTarget(t: (typeof targets)[number]) {
   t.hp = 100
@@ -621,15 +630,9 @@ function shoot() {
     feedback = 0.78
     write(
       'feedback',
-      (t.hp <= 0 ? '✓  ' : '') +
-        ['머리', '몸통', '다리'][zone] +
-        '  ' +
-        power +
-        '   ·   ' +
-        Math.round(hit.distance) +
-        ' m',
+      ['머리', '몸통', '다리'][zone] + ' ' + power + ', ' + Math.round(hit.distance) + 'm',
     )
-    el('feedback').style.color = t.hp <= 0 ? '#d1ff46' : 'white'
+    el('feedback').className = t.hp <= 0 ? 'down' : ''
     if (t.hp <= 0) {
       t.respawn = 1.65
       if (inChallenge()) {
@@ -817,9 +820,9 @@ function animate(dt: number) {
     countIn
       ? String(Math.ceil(countIn))
       : reload
-        ? '재장전   ' + reload.toFixed(1) + '초'
+        ? '재장전 ' + reload.toFixed(1) + '초'
         : !ammo[id] && id !== 3
-          ? label('reload') + '  재장전'
+          ? label('reload') + ' 재장전'
           : !locked
             ? '마우스를 누른 채 시점 이동'
             : '',
@@ -883,6 +886,7 @@ function frame(now: number) {
         impact = 0.16
         feedback = 0.65
         write('feedback', hub.hit)
+        el('feedback').className = hub.hit === '처치' ? 'down' : ''
         hub.hit = ''
       }
       animate(dt)
@@ -901,9 +905,7 @@ function frame(now: number) {
   }
   renderer.clear()
   renderer.render(scene, camera)
-  if (phase !== 'lobby') {
-    drawWeapon()
-  }
+  drawWeapon()
 }
 const hub = new Hub(
   camera,
@@ -923,6 +925,7 @@ const hub = new Hub(
   controls,
   save,
 )
+menuReady = true
 el('backHub').onclick = () => hub.home()
 if (location.hash === '#range') {
   hub.visible = false
