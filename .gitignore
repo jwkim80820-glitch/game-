@@ -1,0 +1,9 @@
+node_modules/
+.test/
+*.log
+
+data/
+release/
+runtime.cjs
+*.sqlite*
+

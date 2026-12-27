@@ -1,0 +1,62 @@
+{
+  "name": "fps",
+  "version": "1.0.0",
+  "description": "BREAKLINE Tactical FPS",
+  "scripts": {
+    "test": "node --test test/*.test.mjs",
+    "build": "tsc && node build.mjs",
+    "smoke": "node test/smoke.mjs",
+    "challenge": "node test/challenge.mjs",
+    "start": "node start.mjs",
+    "desktop": "node package.mjs && electron .",
+    "dist": "npm run build && node package.mjs && electron-builder --win nsis --x64 && node manifest.mjs",
+    "world": "node test/world.mjs",
+    "clients": "node test/client.mjs"
+  },
+  "type": "module",
+  "dependencies": {
+    "electron-updater": "^6.8.11",
+    "three": "^0.180.0",
+    "ws": "^8.23.4"
+  },
+  "devDependencies": {
+    "@types/node": "^24.19.5",
+    "@types/three": "^0.180.0",
+    "@types/ws": "^8.18.2",
+    "electron": "^41.10.7",
+    "electron-builder": "^26.18.0",
+    "esbuild": "^0.25.12",
+    "playwright-core": "^1.66.1",
+    "prettier": "^3.6.2",
+    "typescript": "^5.9.3"
+  },
+  "private": true,
+  "main": "desktop.cjs",
+  "author": "Breakline",
+  "build": {
+    "appId": "game.breakline.desktop",
+    "productName": "Breakline",
+    "directories": {
+      "output": "release"
+    },
+    "files": [
+      "index.html",
+      "desktop.cjs",
+      "runtime.cjs",
+      "package.json",
+      "download.html",
+      "preview.png",
+      "CREDITS.md"
+    ],
+    "win": {
+      "signAndEditExecutable": false,
+      "target": "nsis"
+    },
+    "nsis": {
+      "oneClick": false,
+      "perMachine": false,
+      "allowToChangeInstallationDirectory": true,
+      "artifactName": "Breakline-Setup.exe"
+    }
+  }
+}
