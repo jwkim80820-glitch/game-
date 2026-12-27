@@ -12,7 +12,8 @@ try {
   await p.goto(new URL('../index.html', import.meta.url).href)
   const click = (a) => p.locator('[data-act="' + a + '"]').first().click()
   const locked = () => p.evaluate(() => !!document.pointerLockElement)
-  await click('mode1')
+  // Seven opponents, so someone shoots the idle player quickly.
+  await click('mode2')
   await click('quick')
   await p.waitForSelector('#hud.match')
   await p.keyboard.press('Escape')
@@ -25,21 +26,22 @@ try {
   assert.equal(await p.evaluate(() => JSON.parse(localStorage.getItem('breakline-v1')).fov), 90)
   assert.equal(await p.evaluate(() => JSON.parse(localStorage.getItem('breakline-v1')).cross), 1)
   await p.locator('article.pause .start').click()
+  // Let the real lock settle first: its event would otherwise see the fake null and pause the match.
+  await p.waitForFunction(() => document.pointerLockElement)
   // Simulate a browser that refused the lock: the next click has to request it again.
   await p.evaluate(() => {
     window.asked = 0
-    const old = HTMLElement.prototype.requestPointerLock
-    HTMLElement.prototype.requestPointerLock = function (...a) {
+    document.getElementById('world').requestPointerLock = async () => {
       window.asked++
-      return old.apply(this, a)
     }
     Object.defineProperty(document, 'pointerLockElement', { configurable: true, get: () => null })
   })
   await p.mouse.click(550, 340)
   assert.equal(await p.evaluate(() => window.asked), 1)
   await p.evaluate(() => delete document.pointerLockElement)
-  console.log('locked', await locked())
-  await p.waitForSelector('#threat:not([hidden])', { timeout: 90000 })
+  assert.ok(await locked())
+  assert.ok(await p.locator('#panel').isHidden(), 'match must not be paused')
+  await p.waitForSelector('#threat:not([hidden])', { timeout: 45000 })
   await p.screenshot({ path: '.test/threat.png' })
   assert.match(await p.locator('#threat').getAttribute('style'), /rotate/)
   assert.deepEqual(errors, [])

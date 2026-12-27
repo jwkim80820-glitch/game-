@@ -70,11 +70,19 @@ const guns: T.Group[] = []
 function getGun(i: number) {
   return (guns[i] ??= gunModel(i))
 }
-const pmrem = new T.PMREMGenerator(renderer)
-const room = new RoomEnvironment()
-view.environment = pmrem.fromScene(room, 0.035).texture
-room.dispose()
-pmrem.dispose()
+function reflections() {
+  const pmrem = new T.PMREMGenerator(renderer)
+  const room = new RoomEnvironment()
+  view.environment = pmrem.fromScene(room, 0.035).texture
+  room.dispose()
+  pmrem.dispose()
+}
+reflections()
+// Render targets are not re-uploaded after a GPU reset, unlike ordinary textures.
+canvas.addEventListener('webglcontextrestored', () => {
+  reflections()
+  renderer.shadowMap.needsUpdate = true
+})
 view.environmentIntensity = 0.94
 const rig = new T.Group()
 view.add(rig)
